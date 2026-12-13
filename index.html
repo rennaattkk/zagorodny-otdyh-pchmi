@@ -1,32 +1,2200 @@
 <!doctype html>
 <html lang="ru">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Загородный отдых — курсовой проект</title>
-    <link rel="stylesheet" href="main.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Загородный отдых</title>
+<style id="screen-style"></style>
+<link rel="stylesheet" href="main.css">
 </head>
 <body>
-    <main>
-        <header class="intro">
-            <div class="intro-copy">
-                <p class="course">Курсовой проект по ПЧМИ</p>
-                <h1>Загородный отдых</h1>
-                <p>Учебный прототип сервиса бронирования загородных домиков.</p>
-                <a class="open" href="lr8/index.html">Открыть итоговый прототип</a>
-            </div>
-            <img src="lr8/images/lake.webp" alt="Загородный домик рядом с озером" width="1672" height="941">
-        </header>
-        <section aria-labelledby="materials">
-            <h2 id="materials">Компоненты интерфейса</h2>
-            <ul class="labs">
-                <li><a href="lr4/proto1.html">ЛР 4. Компоновка</a><p>Три варианта представления страниц.</p></li>
-                <li><a href="lr5/proto1.html">ЛР 5. Журнал действий</a><p>Путь от каталога к бронированию и запись событий.</p></li>
-                <li><a href="lr6/index.html">ЛР 6. Сценарии и роли</a><p>Переходы между формами и личный кабинет.</p></li>
-                <li><a href="lr7/index.html">ЛР 7. UI-метрики</a><p>Замеры загрузки, прокрутки и реакции на ввод.</p></li>
-                <li><a href="lr8/index.html">ЛР 8. UX-тестирование</a><p>Тестовая оплата, чат и заявки на отмену.</p></li>
-            </ul>
-        </section>
-    </main>
+<noscript>Включите JavaScript в браузере, чтобы открыть прототип.</noscript>
+<script src="lr8.js"></script>
+<script>
+(() => {
+const revenue = [["D01", "2026-10-25", 8000], ["D02", "2026-11-03", 12000], ["D03", "2026-11-11", 5500], ["D04", "2026-11-17", 17000], ["D05", "2026-11-25", 9000]];
+const supportTopics = {
+    "large_dog": {
+        "label": "Проживание с крупной собакой",
+        "title": "Проживание с крупной собакой",
+        "description": "Допускается одна собака весом от 20 кг по предварительному согласованию. В общих зонах собака должна быть на поводке. При заселении нужен ветеринарный паспорт.",
+        "surcharge": 700,
+        "unit": "за ночь"
+    },
+    "baby_cot": {
+        "label": "Ребёнок до 3 лет — нужна кроватка",
+        "title": "Детская кроватка",
+        "description": "Для ребёнка до 3 лет можно заранее запросить кроватку. Если она свободна, её установят в домике к заезду.",
+        "surcharge": 0
+    },
+    "early_check_in": {
+        "label": "Ранний заезд",
+        "title": "Ранний заезд",
+        "description": "Заехать с 12:00 можно по согласованию, если домик свободен и подготовлен.",
+        "surcharge": 1000,
+        "unit": "за ранний заезд"
+    },
+    "late_check_out": {
+        "label": "Поздний выезд",
+        "title": "Поздний выезд",
+        "description": "Остаться до 16:00 можно по согласованию, если это не мешает следующему заселению.",
+        "surcharge": 1000,
+        "unit": "за поздний выезд"
+    },
+    "parking": {
+        "label": "Парковка на территории",
+        "title": "Парковка на территории",
+        "description": "Для каждого домика предусмотрено одно парковочное место. Если приезжаете на двух машинах, уточните наличие второго места заранее.",
+        "surcharge": 0
+    }
+};
+const browserHistory = window.history;
+const appUrl = new URL(window.location.href);
+const appRoot = new URL('.', appUrl);
+const assets = document.getElementById('screen-style');
+
+function storageFor(name) {
+    const fallback = new Map();
+    let storage;
+    try {
+        storage = window[name];
+        storage.getItem('lr6-offline-check');
+    } catch {
+        storage = null;
+    }
+    return {
+        getItem(key) {
+            return storage ? storage.getItem(key) : fallback.get(key) ?? null;
+        },
+        setItem(key, value) {
+            if (storage) storage.setItem(key, value);
+            else fallback.set(key, value);
+        },
+        removeItem(key) {
+            if (storage) storage.removeItem(key);
+            else fallback.delete(key);
+        }
+    };
+}
+
+const localStorage = storageFor('localStorage');
+const sessionStorage = storageFor('sessionStorage');
+const demoPasswords = {manager: 'админ', support: 'поддержка'};
+const catalogueKey = 'lr6-offline-houses';
+const roleKey = 'lr6-offline-staff';
+
+async function demoApi(path, body) {
+    const role = sessionStorage.getItem(roleKey);
+    const storedHouses = () => JSON.parse(localStorage.getItem(catalogueKey) ?? '[]');
+    if (path === 'staff/session') return {role};
+    if (path === 'staff/login') {
+        if (!Object.hasOwn(demoPasswords, body.role) || demoPasswords[body.role] !== body.password) {
+            throw new Error('Неверный пароль для выбранной роли.');
+        }
+        sessionStorage.setItem(roleKey, body.role);
+        return {role: body.role};
+    }
+    if (path === 'staff/logout') {
+        sessionStorage.removeItem(roleKey);
+        return {};
+    }
+    if (path === 'houses' && body === undefined) return storedHouses();
+
+    const requiredRole = {houses: 'manager', revenue: 'manager', rules: 'support'}[path];
+    if (!requiredRole || role !== requiredRole) throw new Error('Войдите с нужной рабочей ролью.');
+
+    if (path === 'houses') {
+        const {title, description, capacity, rate, photos} = body;
+        const house = {id: resort.id(), title, description, photoAlt: title, capacity: capacity + ' гостей',
+            rate, photo: photos[0], photos, busy: []};
+        localStorage.setItem(catalogueKey, JSON.stringify([...storedHouses(), house]));
+        return house;
+    }
+    if (path === 'revenue') {
+        const {start, end} = body;
+        const rows = revenue.filter(([, date]) => start <= date && date <= end);
+        return {start, end, rows, total: rows.reduce((sum, row) => sum + row[2], 0)};
+    }
+    const {topic} = body;
+    return {rule: Object.hasOwn(supportTopics, topic) ? supportTopics[topic] : null};
+}
+
+function screenUrl(route) {
+    return '#' + route.pathname.split('/').at(-1) + route.search;
+}
+
+function openScreen(destination, push = false) {
+    const route = new URL(destination, appRoot);
+    const page = route.pathname.split('/').at(-1);
+    const screen = Object.hasOwn(screens, page) ? screens[page] : screens['proto1.html'];
+    if (push) browserHistory.pushState(null, '', screenUrl(route));
+    document.title = screen.title;
+    assets.textContent = screen.css;
+    document.body.innerHTML = screen.markup;
+    for (const link of document.querySelectorAll('a[href$=".html"], a[href*=".html?"]')) {
+        link.href = screenUrl(new URL(link.getAttribute('href'), appRoot));
+    }
+    window.scrollTo(0, 0);
+    screen.init(route, {
+        replaceState() {
+            route.hash = '';
+        }
+    });
+}
+
+const baseHouses = [
+    {id: 'lake', photoAlt: 'Бревенчатый домик с террасой на берегу озера', title: 'Домик у озера', capacity: '2 гостей', rate: 4000, description: 'Бревенчатый дом с террасой на берегу озера.', busy: ['2026-11-27', '2026-11-30', '2026-12-06']},
+    {id: 'forest', photoAlt: 'Лесной A-frame с панорамным окном и площадкой у костра', title: 'Лесной A-frame', capacity: '4 гостей', rate: 5500, description: 'Домик с панорамными окнами и костровой зоной в лесу.', busy: ['2026-11-26', '2026-11-28', '2026-12-05']},
+    {id: 'chalet', photoAlt: 'Деревянное шале с террасой на фоне гор', title: 'Шале в горах', capacity: '6 гостей', rate: 8500, description: 'Просторное шале с террасой и видом на горы.', busy: ['2026-11-29', '2026-12-02', '2026-12-11']},
+    {id: 'birch', photoAlt: 'Деревянный домик с крытой верандой среди берёз', title: 'Берёзовый домик', capacity: '2 гостей', rate: 4500, description: 'Небольшой деревянный домик среди берёз. На крытой веранде два кресла для отдыха.', busy: ['2026-11-28', '2026-12-04', '2026-12-13']},
+    {id: 'panorama', photoAlt: 'Современный домик с панорамным остеклением и террасой на склоне', title: 'Панорамный домик', capacity: '4 гостей', rate: 6500, description: 'Одноэтажный домик на склоне, с панорамным остеклением и террасой с видом на холмы.', busy: ['2026-11-29', '2026-12-07', '2026-12-15']},
+    {id: 'family', photoAlt: 'Двухэтажный деревянный коттедж с верандой на опушке', title: 'Семейный коттедж', capacity: '6 гостей', rate: 9000, description: 'Двухэтажный коттедж на опушке. На просторной веранде есть обеденный стол для всей семьи.', busy: ['2026-11-30', '2026-12-05', '2026-12-19']},
+    {id: 'creek', photoAlt: 'Тёмный деревянный домик с крыльцом рядом с каменистым ручьём', title: 'Домик у ручья', capacity: '2 гостей', rate: 4800, description: 'Небольшой деревянный домик с крыльцом над каменистым ручьём. С настила у входа открывается вид на воду.', busy: ['2026-11-27', '2026-12-04', '2026-12-14']},
+    {id: 'meadow', photoAlt: 'Светлый одноэтажный домик с крытой верандой на краю луга', title: 'Домик у луга', capacity: '4 гостей', rate: 6200, description: 'Одноэтажный домик из светлого дерева на краю луга. С крытой веранды видны берёзы и лесистые холмы.', busy: ['2026-11-29', '2026-12-06', '2026-12-17']},
+    {id: 'cedar', photoAlt: 'Большой двухэтажный коттедж с деревянной верандой среди хвойных деревьев', title: 'Кедровый коттедж', capacity: '8 гостей', rate: 10500, description: 'Просторный двухэтажный коттедж для большой компании. Длинная деревянная веранда выходит к хвойному лесу.', busy: ['2026-11-28', '2026-12-05', '2026-12-20']}
+];
+
+const resort = (() => {
+    let extraHouses = [];
+
+    const api = demoApi;
+
+    async function loadHouses() {
+        try {
+            extraHouses = await api('houses');
+        } catch {
+            extraHouses = [];
+        }
+    }
+    const bookingsKey = 'resort-bookings-v1';
+    const profiles = {
+        tenant: {name: 'Гость', id: 'guest-01', role: 'client'},
+        manager: {name: 'Админ', id: 'admin-01', role: 'manager'},
+        support: {name: 'Служба поддержки', id: 'support-01', role: 'support'}
+    };
+
+    function readList(key) {
+        try {
+            const saved = JSON.parse(localStorage.getItem(key) ?? '[]');
+            return Array.isArray(saved) ? saved : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function append(key, item) {
+        localStorage.setItem(key, JSON.stringify([...readList(key), item]));
+    }
+
+    function houses() {
+        return [...baseHouses, ...extraHouses];
+    }
+
+    function cleanSurname(value) {
+        return typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g, ' ') : '';
+    }
+
+    function validSurname(value) {
+        return /^[\p{L}\p{M}]+(?:[ '’-][\p{L}\p{M}]+)*$/u.test(value);
+    }
+
+    function surnameKey(value) {
+        return cleanSurname(value).toLocaleLowerCase('ru-RU');
+    }
+
+    function session() {
+        try {
+            const role = sessionStorage.getItem('resort-account-role');
+            const surname = cleanSurname(sessionStorage.getItem('resort-guest-surname'));
+            return role === 'tenant' && surname ? {role, surname} : {role: null, surname: ''};
+        } catch {
+            return {role: null, surname: ''};
+        }
+    }
+
+    function signIn(surname) {
+        sessionStorage.setItem('resort-guest-surname', surname);
+        sessionStorage.setItem('resort-account-role', 'tenant');
+    }
+
+    function signOut() {
+        sessionStorage.removeItem('resort-account-role');
+        sessionStorage.removeItem('resort-guest-surname');
+    }
+
+    function bookings(surname) {
+        const owner = surnameKey(surname);
+        return owner ? readList(bookingsKey).filter(booking => surnameKey(booking.guestName) === owner) : [];
+    }
+
+    function addBooking(booking) {
+        append(bookingsKey, booking);
+    }
+
+    function id() {
+        return globalThis.crypto?.randomUUID?.() ?? Date.now() + '-' + Math.random().toString(36).slice(2);
+    }
+
+    return {profiles, houses, bookings, id, cleanSurname, validSurname, session, signIn, signOut,
+        api, loadHouses, addBooking};
+})();
+
+const screens = {
+"proto1.html": {title: "Загородный отдых · Главная", css: "\n* { margin: 0; padding: 0; box-sizing: border-box; }\n/* Одинаковые направляющие у контейнера, карточек и видимой сетки. */\n:root {\n    --layout-width: 1200px;\n    --layout-padding: 16px;\n    --layout-columns: repeat(12, minmax(0, 1fr));\n    --layout-gap: 24px;\n}\nbody { font-family: 'Segoe UI', Tahoma, sans-serif; background: #F4F1EA; color: #3E2723; }\n.container { max-width: var(--layout-width); margin: 0 auto; padding: var(--layout-padding); display: grid; grid-template-columns: var(--layout-columns); gap: var(--layout-gap); }\nheader, footer { grid-column: 1 / -1; background: #4E342E; color: #F4F1EA; padding: 24px; border-radius: 8px; text-align: center; }\nnav ul { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; list-style: none; text-align: center; }\nnav li { grid-column: span 4; min-width: 0; }\nnav button { width: 100%; border: 0; background: none; color: #F4F1EA; font-weight: bold; font-size: 18px; overflow-wrap: anywhere; }\nnav button[aria-current=\"page\"] { text-decoration: underline; text-underline-offset: 5px; }\nnav { grid-column: 1 / -1; background: #6D4C41; padding: 16px 24px; border-radius: 8px; }\nsection { grid-column: 1 / -1; background: transparent; padding: 32px 0; }\n.hero-section { background: #A1887F; color: white; text-align: center; padding: 60px 20px; border-radius: 8px; }\n.hero-section h2 { font-size: 32px; margin-bottom: 16px; text-shadow: 1px 1px 4px rgba(0,0,0,0.5); }\n.gallery { display: grid; grid-template-columns: var(--layout-columns); gap: var(--layout-gap); margin-top: 24px; }\n.gallery > .card { grid-column: span 4; }\n.card { background: #FFF; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }\n.card-img { display: block; width: 100%; height: 200px; object-fit: cover; background: #D7CCC8; border-bottom: 2px solid #F4F1EA; }\n.card-content { padding: 16px; text-align: center; }\n.btn { display: inline-block; padding: 12px 24px; background: #4E6B59; color: white; border-radius: 6px; text-decoration: none; font-weight: bold; margin-top: 16px; }\n.cta-section { text-align: center; background: #EFEBE1; border: 2px dashed #A1887F; border-radius: 8px; padding: 32px; }\n@media (max-width: 768px) {\n    .gallery > .card { grid-column: 1 / -1; }\n    nav ul { gap: 6px; }\n    nav button { font-size: 14px; }\n}\nbutton { font: inherit; cursor: pointer; }\nbutton:disabled { cursor: default; opacity: .65; }\nbutton:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid #976728; outline-offset: 3px; }\n.btn { border: 0; }\n.panel { padding: clamp(16px, 3vw, 32px); background: #fff; border-radius: 8px; }\n.catalog-panel { padding-inline: 0; }\n.panel h2 { margin: 12px 0 8px; }\n.panel p + p { margin-top: 8px; }\n.back { background: none; border: 0; color: #5b4636; text-decoration: underline; }\n.calendar-toolbar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }\n.calendar-toolbar { justify-content: space-between; margin: 20px 0 12px; }\n.calendar-toolbar h3 { text-transform: capitalize; }\n.secondary { padding: 7px 10px; border: 1px solid #8b6a57; border-radius: 6px; background: #fff; color: #3e2723; }\n.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; text-align: center; }\n.weekday { font-size: .85rem; padding: 5px 0; }\n.day { min-height: 42px; border: 1px solid #9caa9f; border-radius: 5px; color: #2c4535; background: #e7efe5; }\n.day.busy { background: #f2e7de; color: #6f4031; border-color: #cba691; text-decoration: line-through; }\n.day.selected { background: #4e6b59; color: white; }\n.day.between { background: #cbdccb; }\n.day.past { background: #eee; color: #444; border-color: #ccc; }\n.legend { margin: 12px 0; font-size: .9rem; }\n.legend span { display: inline-block; margin-right: 12px; }\n.legend b { padding: 1px 5px; border-radius: 3px; }\n.feedback { min-height: 1.5em; margin-top: 12px; font-weight: bold; }\n.feedback[data-error=\"true\"] { color: #8a321e; }\n#selected-dates { margin-top: 14px; }\n#date-result { padding: 12px; margin-top: 12px; border-radius: 6px; background: #e7efe5; }\n@media (max-width: 420px) {\n    .calendar-grid { gap: 3px; }\n    .calendar-toolbar { gap: 4px; }\n    .calendar-toolbar h3 { font-size: 1rem; }\n}\n\n.gallery-title {\n    text-align: center;\n}\n.legend-free {\n    background: #e7efe5;\n}\n.legend-busy {\n    background: #f2e7de;\n}\n.legend-selected {\n    background: #4e6b59;\n    color: white;\n}\n#toggle-grid, #download-log {\n    position: fixed;\n    bottom: 20px;\n    z-index: 10000;\n    padding: 12px 20px;\n    background: #4E342E;\n    color: white;\n    border: none;\n    border-radius: 8px;\n    cursor: pointer;\n    font-weight: bold;\n    box-shadow: 0 4px 8px rgba(0,0,0,0.2);\n    font-family: Arial, sans-serif;\n    font-size: 13.3333px;\n}\n#toggle-grid { right: 20px; }\n#download-log { left: 20px; }\n@media (max-width: 420px) {\n    #toggle-grid, #download-log { bottom: 12px; max-width: calc(50% - 18px); padding-inline: 10px; }\n    #toggle-grid { right: 12px; }\n    #download-log { left: 12px; }\n}\n#grid-overlay {\n    position: fixed;\n    top: 0;\n    left: 50%;\n    transform: translateX(-50%);\n    width: 100%;\n    max-width: var(--layout-width);\n    height: 100vh;\n    grid-template-columns: var(--layout-columns);\n    gap: var(--layout-gap);\n    padding: 0 var(--layout-padding);\n    pointer-events: none;\n    z-index: 9999;\n    background-image: repeating-linear-gradient(to bottom, transparent, transparent 39px, rgba(200, 150, 100, 0.4) 39px, rgba(200, 150, 100, 0.4) 40px);\n}\n#grid-overlay:not([hidden]) {\n    display: grid;\n}\n#grid-overlay > div {\n    background: rgba(200, 150, 100, 0.15);\n}\n.hero-section {\n    grid-column: 1 / -1;\n    padding: 24px;\n    min-height: 220px;\n    display: grid;\n    place-content: center;\n    background: linear-gradient(rgba(45, 30, 22, .46), rgba(45, 30, 22, .46)), url(\"lake.webp\") center 54% / cover;\n}\n.featured-houses { grid-column: span 8; min-width: 0; }\n.home-gallery { grid-template-columns: repeat(8, minmax(0, 1fr)); }\n.filter-panel { grid-column: span 4; min-width: 0; }\n.filter-panel form { display: grid; gap: 12px; }\n.filter-panel fieldset { border: 0; min-width: 0; padding: 12px; border-radius: 6px; background: #f4f1ea; }\n.filter-panel legend { font-weight: 600; }\n.filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }\n.filter-panel label { display: grid; gap: 4px; font-size: .9rem; }\n.filter-panel input { width: 100%; min-width: 0; padding: 6px; border: 1px solid #b8a499; border-radius: 4px; font: inherit; }\n.filter-panel .btn { margin-top: 0; }\n@media (max-width: 1100px) {\n    .filter-fields { grid-template-columns: 1fr; }\n}\n@media (max-width: 768px) {\n    .featured-houses, .filter-panel { grid-column: 1 / -1; }\n}\n\nnav li { grid-column: span 3; } @media (max-width: 520px) { nav li { grid-column: span 6; } }", markup: "\n\u003cdiv class=\"container\">\n    \u003cheader>\u003ch1>Загородный отдых\u003c/h1>\u003c/header>\n    \n    \u003cnav aria-label=\"Основное меню\">\n        \u003cul>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-home\" aria-current=\"page\">Главная\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-catalog\">Каталог домиков\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-contacts\">Контакты\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-account\">Личный кабинет\u003c/button>\u003c/li>\n        \u003c/ul>\n    \u003c/nav>\n\n    \u003cdiv class=\"hero-section\">\n        \u003ch2>Идеальный отдых на природе\u003c/h2>\n        \u003cp>Бронируйте уютные домики вдали от городской суеты\u003c/p>\n    \u003c/div>\n\n    \u003cmain class=\"featured-houses\">\n        \u003ch2>Доступные варианты\u003c/h2>\n        \u003cdiv class=\"gallery home-gallery\">\n            \u003carticle class=\"card\">\n                \u003cimg class=\"card-img\" src=\"forest.webp\" alt=\"Лесной A-frame с панорамным окном\">\n                \u003cdiv class=\"card-content\">\n                    \u003ch3>Лесной A-frame\u003c/h3>\n                    \u003cp>До 4 гостей · 5 500 ₽ за ночь\u003c/p>\n                    \u003cbutton type=\"button\" class=\"btn\" id=\"featured-forest\">Подробнее\u003c/button>\n                \u003c/div>\n            \u003c/article>\n            \u003carticle class=\"card\">\n                \u003cimg class=\"card-img\" src=\"family.webp\" alt=\"Двухэтажный деревянный коттедж\">\n                \u003cdiv class=\"card-content\">\n                    \u003ch3>Семейный коттедж\u003c/h3>\n                    \u003cp>До 6 гостей · 9 000 ₽ за ночь\u003c/p>\n                    \u003cbutton type=\"button\" class=\"btn\" id=\"featured-family\">Подробнее\u003c/button>\n                \u003c/div>\n            \u003c/article>\n        \u003c/div>\n    \u003c/main>\n\n    \u003caside class=\"panel filter-panel\" aria-labelledby=\"filter-title\">\n        \u003ch2 id=\"filter-title\">Фильтры\u003c/h2>\n        \u003cform id=\"house-filter\" action=\"proto2.html\" method=\"get\">\n            \u003cfieldset>\n                \u003clegend>Цена за ночь, ₽\u003c/legend>\n                \u003cdiv class=\"filter-fields\">\n                    \u003clabel>От \u003cinput type=\"number\" id=\"minPrice\" name=\"minPrice\" min=\"0\" step=\"1\" placeholder=\"2 000\">\u003c/label>\n                    \u003clabel>До \u003cinput type=\"number\" id=\"maxPrice\" name=\"maxPrice\" min=\"0\" step=\"1\" placeholder=\"15 000\">\u003c/label>\n                \u003c/div>\n            \u003c/fieldset>\n            \u003cfieldset>\n                \u003clegend>Даты проживания\u003c/legend>\n                \u003cdiv class=\"filter-fields\">\n                    \u003clabel>Заезд \u003cinput type=\"date\" id=\"checkIn\" name=\"checkIn\" min=\"2026-11-21\" max=\"2026-12-31\">\u003c/label>\n                    \u003clabel>Выезд \u003cinput type=\"date\" id=\"checkOut\" name=\"checkOut\" min=\"2026-11-21\" max=\"2026-12-31\">\u003c/label>\n                \u003c/div>\n            \u003c/fieldset>\n            \u003clabel>Количество гостей \u003cinput type=\"number\" id=\"guests\" name=\"guests\" min=\"1\" step=\"1\" placeholder=\"2\">\u003c/label>\n            \u003cbutton type=\"submit\" class=\"btn\">Применить фильтры\u003c/button>\n        \u003c/form>\n    \u003c/aside>\n\n    \u003cfooter>\u003cp>© 2026 Система бронирования\u003c/p>\u003c/footer>\n\u003c/div>\n\n\u003cbutton type=\"button\" id=\"download-log\">Скачать CSV\u003c/button>\n\n\u003c!-- Кнопка и визуальная сетка -->\n\u003cbutton type=\"button\" id=\"toggle-grid\" aria-controls=\"grid-overlay\" aria-pressed=\"false\">Показать / Скрыть сетку\u003c/button>\n\u003cdiv id=\"grid-overlay\" aria-hidden=\"true\" hidden>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n\u003c/div>\n\n\n\n\n",
+init(location, history) {
+const journal = (() => {
+    const byId = (id) => document.getElementById(id);
+    const phases = [
+        ['open_catalog', 'Открытие каталога', 3.1],
+        ['open_house', 'Выбор домика', 2.7],
+        ['open_calendar', 'Открытие календаря', 2.7],
+        ['select_check_in', 'Поиск свободных дат и выбор заезда', 2.7],
+        ['select_check_out', 'Выбор выезда', 2.7],
+        ['confirm_dates', 'Проверка и подтверждение дат', 2.7]
+    ];
+    const storageKey = 'lr5-testing-history-v1';
+    const archived = new Map();
+    const currentPage = location.pathname.split('/').at(-1);
+    let runId, events, runStart;
+    let scenarioId = '2';
+    let actor = {id: 'client-01', role: 'client'};
+
+    function mergeRuns(runs) {
+        if (!Array.isArray(runs)) return;
+        for (const entries of runs) {
+            const id = entries?.[0]?.context?.correlation_id;
+            if (!id || !Array.isArray(entries)) continue;
+            if (entries.length > (archived.get(id)?.length ?? 0)) archived.set(id, entries);
+        }
+    }
+
+    function readStoredRuns() {
+        try {
+            mergeRuns(JSON.parse(localStorage.getItem(storageKey) ?? '[]'));
+        } catch {
+            // Navigation also carries the archive for browsers with restricted file storage.
+        }
+    }
+
+    function saveRuns() {
+        readStoredRuns();
+        if (events?.length > 1) mergeRuns([events]);
+        try {
+            localStorage.setItem(storageKey, JSON.stringify([...archived.values()]));
+        } catch {
+            // The current in-memory archive is still available for export.
+        }
+    }
+
+    function allEvents() {
+        saveRuns();
+        const runs = [...archived.values()];
+        if (!runs.length && events?.length) runs.push(events);
+        return runs.sort((a, b) => Date.parse(a[0].timestamp) - Date.parse(b[0].timestamp)).flat();
+    }
+
+    function start() {
+        runId = globalThis.crypto?.randomUUID?.() ?? ('run-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+        events = [];
+        runStart = performance.timeOrigin + performance.now();
+        record('scenario_start', 'session', runId);
+    }
+
+    function record(action, type, id, outcome = 'success', extra = {}) {
+        const {changes, ...context} = extra;
+        events.push({
+            timestamp: new Date().toISOString(),
+            page: currentPage,
+            actor: {...actor},
+            action,
+            object: {type, id},
+            outcome,
+            ...(changes ? {changes} : {}),
+            context: {
+                correlation_id: runId,
+                scenario_id: scenarioId,
+                elapsed_ms: Math.max(0, Math.round(performance.timeOrigin + performance.now() - runStart)),
+                ...context
+            }
+        });
+        if (events.length > 1) saveRuns();
+    }
+
+    function csvCell(value) {
+        if (value === undefined || value === null) return '';
+        if (typeof value === 'number') return String(value).replace('.', ',');
+        const text = String(value);
+        // Treat values supplied by old logs as text in spreadsheet programs.
+        const safe = /^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text;
+        return '"' + safe.replace(/"/g, '""') + '"';
+    }
+
+    function downloadCsv() {
+        record('export_log', 'file', 'CSV');
+        const records = allEvents().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        const timings = new Map();
+        for (const run of analyze(records.filter(event => (event.context.scenario_id ?? '2') === '2'))) {
+            run.milestones.forEach((event, i) => timings.set(event, {
+                step: i + 1, duration: run.steps[i], theory: phases[i][2]
+            }));
+        }
+        const rows = [
+            ['timestamp', 'page', 'run_id', 'actor_id', 'actor_role', 'action', 'target', 'outcome',
+                'relative_time_sec', 'step', 'step_time_sec', 'theory_time_sec', 'context', 'scenario_id'],
+            ...records.map(event => {
+                const {correlation_id, elapsed_ms, scenario_id, ...details} = event.context;
+                const timing = timings.get(event);
+                if (event.changes) details.changes = event.changes;
+                return [
+                    event.timestamp, event.page, correlation_id, event.actor?.id, event.actor?.role,
+                    event.action, event.object?.id, event.outcome, elapsed_ms / 1000, timing?.step,
+                    timing?.duration, timing?.theory, JSON.stringify(details), scenario_id ?? '2'
+                ];
+            })
+        ];
+        const csv = rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+        const blob = new Blob(['\uFEFF', csv], {type: 'text/csv;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'LR5_journal.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function analyze(records) {
+        const runs = new Map();
+        for (const record of records) {
+            const id = record?.context?.correlation_id;
+            const time = record?.context?.elapsed_ms;
+            if (typeof id !== 'string' || !id || !Number.isFinite(time) || time < 0 || typeof record.action !== 'string') {
+                throw new Error('Запись журнала должна содержать действие, код прогона и время в миллисекундах.');
+            }
+            if (!runs.has(id)) runs.set(id, []);
+            runs.get(id).push(record);
+        }
+        return Array.from(runs, ([id, entries]) => {
+            entries.sort((a, b) => a.context.elapsed_ms - b.context.elapsed_ms);
+            const start = entries.findIndex((event) => event.action === 'scenario_start' && event.outcome === 'success');
+            if (start === -1) throw new Error('В журнале отсутствует начало прогона ' + id + '.');
+            const startTime = entries[start].context.elapsed_ms;
+            const milestones = [];
+            for (const event of entries.slice(start + 1)) {
+                if (event.outcome !== 'success') continue;
+                if (event.action === 'clear_dates') {
+                    milestones.length = Math.min(milestones.length, 3);
+                    continue;
+                }
+                const phase = phases.findIndex(([action]) => event.action === action);
+                if (phase < 0 || phase > milestones.length) continue;
+                milestones.length = phase;
+                milestones.push(event);
+                if (milestones.length === phases.length) break;
+            }
+            const steps = milestones.map((event, i) =>
+                (event.context.elapsed_ms - (milestones[i - 1]?.context.elapsed_ms ?? startTime)) / 1000
+            );
+            return {milestones, steps};
+        });
+    }
+
+    byId('download-log').addEventListener('click', downloadCsv);
+
+    function restore() {
+        readStoredRuns();
+        let state;
+        try {
+            const fragment = new URLSearchParams(location.hash.slice(1));
+            state = JSON.parse(fragment.get('log') || 'null');
+        } catch {
+            // A damaged fragment starts a fresh run.
+        }
+        mergeRuns(state?.archive);
+        scenarioId = state?.scenarioId ?? '2';
+        actor = state?.actor ?? {id: 'client-01', role: 'client'};
+        if (typeof state?.runId === 'string' && Number.isFinite(state.runStart) && Array.isArray(state.events)) {
+            ({runId, runStart, events} = state);
+            const saved = archived.get(runId);
+            if (saved?.length > events.length) events = saved;
+            saveRuns();
+        } else {
+            start();
+            saveRuns();
+        }
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    function navigate(page, params, startNewRun, nextScenario = '2', nextActor = {id: 'client-01', role: 'client'}) {
+        const destination = new URL(page, location.href);
+        destination.search = new URLSearchParams(params);
+        saveRuns();
+        const archive = [...archived.values()].filter(entries => startNewRun || entries[0].context.correlation_id !== runId);
+        const state = startNewRun
+            ? {archive, scenarioId: nextScenario, actor: nextActor}
+            : {archive, runId, runStart, events, scenarioId, actor};
+        // Keep the journal intact between pages opened as local files.
+        destination.hash = new URLSearchParams({log: JSON.stringify(state)});
+        openScreen(destination, true);
+    }
+
+    function view(target, extra = {}) {
+        record('page_view', 'screen', target, 'success', extra);
+    }
+
+    function go(page, params = {}, action) {
+        const query = new URLSearchParams(params);
+        const house = query.get('house');
+        const view = query.get('view');
+        const screen = page === 'account.html' ? 'account' : page === 'proto1.html' ? 'home' : view === 'contacts' ? 'contacts' : 'catalog';
+        const defaultAction = page === 'proto_info.html' ? 'open_house'
+            : page === 'proto_booking.html' ? 'open_calendar'
+            : screen === 'home' ? 'open_home'
+            : screen === 'contacts' ? 'open_contacts'
+            : query.get('all') === '1' ? 'show_all_houses' : 'open_catalog';
+        record(action ?? defaultAction, house ? 'house' : 'screen', house ?? screen, 'success', {destination: page});
+        const startNewRun = page === 'proto1.html' && defaultAction === 'open_home' && !action
+            && events.some(event => event.action === 'scenario_end');
+        navigate(page, query, startNewRun);
+    }
+
+    function finish() {
+        if (!events.some(event => event.action === 'scenario_end')) {
+            record('scenario_end', 'session', runId, 'success', {status: 'completed'});
+        }
+    }
+
+    function begin(number, profile, page, params = {}) {
+        navigate(page, params, true, String(number), profile);
+    }
+
+    return {restore, record, view, go, finish, begin, scenario: () => scenarioId};
+})();
+
+
+const byId = (id) => document.getElementById(id);
+const fields = ['minPrice', 'maxPrice', 'checkIn', 'checkOut', 'guests'];
+const params = new URLSearchParams(location.search);
+journal.restore();
+byId('nav-account').addEventListener('click', () => journal.go('account.html', {}, 'open_account'));
+journal.view('Загородный отдых — Главная');
+for (const field of fields) byId(field).value = params.get(field) ?? '';
+
+function validateFilters() {
+    const {minPrice, maxPrice, checkIn, checkOut} = Object.fromEntries(fields.map(key => [key, byId(key).value]));
+    byId('maxPrice').setCustomValidity(minPrice && maxPrice && Number(minPrice) > Number(maxPrice)
+        ? 'Максимальная цена должна быть не меньше минимальной.' : '');
+    byId('checkIn').setCustomValidity(checkOut && !checkIn ? 'Укажите дату заезда.' : '');
+    byId('checkOut').setCustomValidity(checkIn && !checkOut ? 'Укажите дату выезда.'
+        : checkIn && checkOut && checkOut <= checkIn ? 'Дата выезда должна быть позже даты заезда.' : '');
+}
+
+byId('house-filter').addEventListener('input', validateFilters);
+byId('house-filter').addEventListener('submit', (event) => {
+    event.preventDefault();
+    validateFilters();
+    if (!event.currentTarget.reportValidity()) {
+        journal.record('apply_filters', 'screen', 'catalog', 'failure', {reason: 'invalid_filters'});
+        return;
+    }
+    const query = Object.fromEntries(fields.map(key => [key, byId(key).value]).filter(([, value]) => value !== ''));
+    journal.record('apply_filters', 'screen', 'catalog', 'success', {filters: query});
+    journal.go('proto2.html', query);
+});
+byId('nav-catalog').addEventListener('click', () => journal.go('proto2.html'));
+byId('nav-contacts').addEventListener('click', () => journal.go('proto2.html', {view: 'contacts'}));
+for (const house of ['forest', 'family']) {
+    byId('featured-' + house).addEventListener('click', () => journal.go('proto_info.html', {house}));
+}
+
+byId('toggle-grid').addEventListener('click', () => {
+    const grid = byId('grid-overlay');
+    grid.hidden = !grid.hidden;
+    byId('toggle-grid').setAttribute('aria-pressed', String(!grid.hidden));
+    journal.record('toggle_grid', 'screen', 'grid', 'success', {visible: !grid.hidden});
+});
+
+}},
+"proto2.html": {title: "Загородный отдых · Каталог", css: "\n* { margin: 0; padding: 0; box-sizing: border-box; }\n/* Одинаковые направляющие у контейнера, карточек и видимой сетки. */\n:root {\n    --layout-width: 1200px;\n    --layout-padding: 16px;\n    --layout-columns: repeat(12, minmax(0, 1fr));\n    --layout-gap: 24px;\n}\nbody { font-family: 'Segoe UI', Tahoma, sans-serif; background: #F4F1EA; color: #3E2723; }\n.container { max-width: var(--layout-width); margin: 0 auto; padding: var(--layout-padding); display: grid; grid-template-columns: var(--layout-columns); gap: var(--layout-gap); }\nheader, footer { grid-column: 1 / -1; background: #4E342E; color: #F4F1EA; padding: 24px; border-radius: 8px; text-align: center; }\nnav ul { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; list-style: none; text-align: center; }\nnav li { grid-column: span 4; min-width: 0; }\nnav button { width: 100%; border: 0; background: none; color: #F4F1EA; font-weight: bold; font-size: 18px; overflow-wrap: anywhere; }\nnav button[aria-current=\"page\"] { text-decoration: underline; text-underline-offset: 5px; }\nnav { grid-column: 1 / -1; background: #6D4C41; padding: 16px 24px; border-radius: 8px; }\nsection { grid-column: 1 / -1; background: transparent; padding: 32px 0; }\n.hero-section { background: #A1887F; color: white; text-align: center; padding: 60px 20px; border-radius: 8px; }\n.hero-section h2 { font-size: 32px; margin-bottom: 16px; text-shadow: 1px 1px 4px rgba(0,0,0,0.5); }\n.gallery { display: grid; grid-template-columns: var(--layout-columns); gap: var(--layout-gap); margin-top: 24px; }\n.gallery > .card { grid-column: span 4; }\n.card { background: #FFF; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }\n.card-img { display: block; width: 100%; height: 200px; object-fit: cover; background: #D7CCC8; border-bottom: 2px solid #F4F1EA; }\n.card-content { padding: 16px; text-align: center; }\n.btn { display: inline-block; padding: 12px 24px; background: #4E6B59; color: white; border-radius: 6px; text-decoration: none; font-weight: bold; margin-top: 16px; }\n.cta-section { text-align: center; background: #EFEBE1; border: 2px dashed #A1887F; border-radius: 8px; padding: 32px; }\n@media (max-width: 768px) {\n    .gallery > .card { grid-column: 1 / -1; }\n    nav ul { gap: 6px; }\n    nav button { font-size: 14px; }\n}\nbutton { font: inherit; cursor: pointer; }\nbutton:disabled { cursor: default; opacity: .65; }\nbutton:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid #976728; outline-offset: 3px; }\n.btn { border: 0; }\n.panel { padding: clamp(16px, 3vw, 32px); background: #fff; border-radius: 8px; }\n.catalog-panel { padding-inline: 0; }\n#edit-filters { margin-top: 8px; }\n#catalog-empty { margin-top: 12px; }\n.panel h2 { margin: 12px 0 8px; }\n.panel p + p { margin-top: 8px; }\n.back { background: none; border: 0; color: #5b4636; text-decoration: underline; }\n.calendar-toolbar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }\n.calendar-toolbar { justify-content: space-between; margin: 20px 0 12px; }\n.calendar-toolbar h3 { text-transform: capitalize; }\n.secondary { padding: 7px 10px; border: 1px solid #8b6a57; border-radius: 6px; background: #fff; color: #3e2723; }\n.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; text-align: center; }\n.weekday { font-size: .85rem; padding: 5px 0; }\n.day { min-height: 42px; border: 1px solid #9caa9f; border-radius: 5px; color: #2c4535; background: #e7efe5; }\n.day.busy { background: #f2e7de; color: #6f4031; border-color: #cba691; text-decoration: line-through; }\n.day.selected { background: #4e6b59; color: white; }\n.day.between { background: #cbdccb; }\n.day.past { background: #eee; color: #444; border-color: #ccc; }\n.legend { margin: 12px 0; font-size: .9rem; }\n.legend span { display: inline-block; margin-right: 12px; }\n.legend b { padding: 1px 5px; border-radius: 3px; }\n.feedback { min-height: 1.5em; margin-top: 12px; font-weight: bold; }\n.feedback[data-error=\"true\"] { color: #8a321e; }\n#selected-dates { margin-top: 14px; }\n#date-result { padding: 12px; margin-top: 12px; border-radius: 6px; background: #e7efe5; }\n@media (max-width: 420px) {\n    .calendar-grid { gap: 3px; }\n    .calendar-toolbar { gap: 4px; }\n    .calendar-toolbar h3 { font-size: 1rem; }\n}\n\n.gallery-title {\n    text-align: center;\n}\n.legend-free {\n    background: #e7efe5;\n}\n.legend-busy {\n    background: #f2e7de;\n}\n.legend-selected {\n    background: #4e6b59;\n    color: white;\n}\n#toggle-grid, #download-log {\n    position: fixed;\n    bottom: 20px;\n    z-index: 10000;\n    padding: 12px 20px;\n    background: #4E342E;\n    color: white;\n    border: none;\n    border-radius: 8px;\n    cursor: pointer;\n    font-weight: bold;\n    box-shadow: 0 4px 8px rgba(0,0,0,0.2);\n    font-family: Arial, sans-serif;\n    font-size: 13.3333px;\n}\n#toggle-grid { right: 20px; }\n#download-log { left: 20px; }\n@media (max-width: 420px) {\n    #toggle-grid, #download-log { bottom: 12px; max-width: calc(50% - 18px); padding-inline: 10px; }\n    #toggle-grid { right: 12px; }\n    #download-log { left: 12px; }\n}\n#grid-overlay {\n    position: fixed;\n    top: 0;\n    left: 50%;\n    transform: translateX(-50%);\n    width: 100%;\n    max-width: var(--layout-width);\n    height: 100vh;\n    grid-template-columns: var(--layout-columns);\n    gap: var(--layout-gap);\n    padding: 0 var(--layout-padding);\n    pointer-events: none;\n    z-index: 9999;\n    background-image: repeating-linear-gradient(to bottom, transparent, transparent 39px, rgba(200, 150, 100, 0.4) 39px, rgba(200, 150, 100, 0.4) 40px);\n}\n#grid-overlay:not([hidden]) {\n    display: grid;\n}\n#grid-overlay > div {\n    background: rgba(200, 150, 100, 0.15);\n}\n\nnav li { grid-column: span 3; } @media (max-width: 520px) { nav li { grid-column: span 6; } }", markup: "\n\u003cdiv class=\"container\">\n    \u003cheader>\u003ch1>Загородный отдых\u003c/h1>\u003c/header>\n    \n    \u003cnav aria-label=\"Основное меню\">\n        \u003cul>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-home\">Главная\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-catalog\">Каталог домиков\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-contacts\">Контакты\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-account\">Личный кабинет\u003c/button>\u003c/li>\n        \u003c/ul>\n    \u003c/nav>\n\n    \u003csection class=\"hero-section\" id=\"catalog-hero\" data-screen=\"catalog\" hidden>\n        \u003ch2>Идеальный отдых на природе\u003c/h2>\n        \u003cp>Бронируйте уютные домики вдали от городской суеты\u003c/p>\n    \u003c/section>\n\n    \u003csection class=\"panel catalog-panel\" data-screen=\"catalog\" hidden>\n        \u003ch2 id=\"catalog-heading\" tabindex=\"-1\">Каталог домиков\u003c/h2>\n        \u003cp id=\"filter-summary\" hidden>\u003c/p>\n        \u003cbutton type=\"button\" class=\"back\" id=\"edit-filters\" hidden>Изменить фильтры\u003c/button>\n        \u003cp id=\"catalog-empty\" hidden>Домики по этим условиям не найдены. Измените фильтры или посмотрите все варианты.\u003c/p>\n        \u003cdiv class=\"gallery\" id=\"catalog-cards\">\u003c/div>\n    \u003c/section>\n\n    \u003csection class=\"cta-section\" id=\"show-more\" data-screen=\"catalog\" hidden>\n        \u003ch2>Готовы к отдыху?\u003c/h2>\n        \u003cbutton class=\"btn\" type=\"button\" id=\"open-catalog\">Посмотреть все варианты\u003c/button>\n    \u003c/section>\n\n    \u003csection class=\"panel\" data-screen=\"contacts\" hidden>\n        \u003ch2 tabindex=\"-1\">Контакты\u003c/h2>\n        \u003cp>По вопросам заселения и бронирования обращайтесь к администратору.\u003c/p>\n        \u003cp>\u003cstrong>Телефон\u003c/strong> +7 (000) 000-00-00\u003c/p>\n        \u003cp>\u003cstrong>Почта\u003c/strong> booking@zagorod.example\u003c/p>\n\n        \u003cbutton type=\"button\" class=\"back\" id=\"contacts-catalog\">← Перейти в каталог\u003c/button>\n    \u003c/section>\n\n    \u003cfooter>\u003cp>© 2026 Система бронирования\u003c/p>\u003c/footer>\n\u003c/div>\n\n\u003cbutton type=\"button\" id=\"download-log\">Скачать CSV\u003c/button>\n\n\u003c!-- Кнопка и визуальная сетка -->\n\u003cbutton type=\"button\" id=\"toggle-grid\" aria-controls=\"grid-overlay\" aria-pressed=\"false\">Показать / Скрыть сетку\u003c/button>\n\u003cdiv id=\"grid-overlay\" aria-hidden=\"true\" hidden>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n\u003c/div>\n\n\n\n\n",
+init(location, history) {
+const journal = (() => {
+    const byId = (id) => document.getElementById(id);
+    const phases = [
+        ['open_catalog', 'Открытие каталога', 3.1],
+        ['open_house', 'Выбор домика', 2.7],
+        ['open_calendar', 'Открытие календаря', 2.7],
+        ['select_check_in', 'Поиск свободных дат и выбор заезда', 2.7],
+        ['select_check_out', 'Выбор выезда', 2.7],
+        ['confirm_dates', 'Проверка и подтверждение дат', 2.7]
+    ];
+    const storageKey = 'lr5-testing-history-v1';
+    const archived = new Map();
+    const currentPage = location.pathname.split('/').at(-1);
+    let runId, events, runStart;
+    let scenarioId = '2';
+    let actor = {id: 'client-01', role: 'client'};
+
+    function mergeRuns(runs) {
+        if (!Array.isArray(runs)) return;
+        for (const entries of runs) {
+            const id = entries?.[0]?.context?.correlation_id;
+            if (!id || !Array.isArray(entries)) continue;
+            if (entries.length > (archived.get(id)?.length ?? 0)) archived.set(id, entries);
+        }
+    }
+
+    function readStoredRuns() {
+        try {
+            mergeRuns(JSON.parse(localStorage.getItem(storageKey) ?? '[]'));
+        } catch {
+            // Navigation also carries the archive for browsers with restricted file storage.
+        }
+    }
+
+    function saveRuns() {
+        readStoredRuns();
+        if (events?.length > 1) mergeRuns([events]);
+        try {
+            localStorage.setItem(storageKey, JSON.stringify([...archived.values()]));
+        } catch {
+            // The current in-memory archive is still available for export.
+        }
+    }
+
+    function allEvents() {
+        saveRuns();
+        const runs = [...archived.values()];
+        if (!runs.length && events?.length) runs.push(events);
+        return runs.sort((a, b) => Date.parse(a[0].timestamp) - Date.parse(b[0].timestamp)).flat();
+    }
+
+    function start() {
+        runId = globalThis.crypto?.randomUUID?.() ?? ('run-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+        events = [];
+        runStart = performance.timeOrigin + performance.now();
+        record('scenario_start', 'session', runId);
+    }
+
+    function record(action, type, id, outcome = 'success', extra = {}) {
+        const {changes, ...context} = extra;
+        events.push({
+            timestamp: new Date().toISOString(),
+            page: currentPage,
+            actor: {...actor},
+            action,
+            object: {type, id},
+            outcome,
+            ...(changes ? {changes} : {}),
+            context: {
+                correlation_id: runId,
+                scenario_id: scenarioId,
+                elapsed_ms: Math.max(0, Math.round(performance.timeOrigin + performance.now() - runStart)),
+                ...context
+            }
+        });
+        if (events.length > 1) saveRuns();
+    }
+
+    function csvCell(value) {
+        if (value === undefined || value === null) return '';
+        if (typeof value === 'number') return String(value).replace('.', ',');
+        const text = String(value);
+        // Treat values supplied by old logs as text in spreadsheet programs.
+        const safe = /^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text;
+        return '"' + safe.replace(/"/g, '""') + '"';
+    }
+
+    function downloadCsv() {
+        record('export_log', 'file', 'CSV');
+        const records = allEvents().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        const timings = new Map();
+        for (const run of analyze(records.filter(event => (event.context.scenario_id ?? '2') === '2'))) {
+            run.milestones.forEach((event, i) => timings.set(event, {
+                step: i + 1, duration: run.steps[i], theory: phases[i][2]
+            }));
+        }
+        const rows = [
+            ['timestamp', 'page', 'run_id', 'actor_id', 'actor_role', 'action', 'target', 'outcome',
+                'relative_time_sec', 'step', 'step_time_sec', 'theory_time_sec', 'context', 'scenario_id'],
+            ...records.map(event => {
+                const {correlation_id, elapsed_ms, scenario_id, ...details} = event.context;
+                const timing = timings.get(event);
+                if (event.changes) details.changes = event.changes;
+                return [
+                    event.timestamp, event.page, correlation_id, event.actor?.id, event.actor?.role,
+                    event.action, event.object?.id, event.outcome, elapsed_ms / 1000, timing?.step,
+                    timing?.duration, timing?.theory, JSON.stringify(details), scenario_id ?? '2'
+                ];
+            })
+        ];
+        const csv = rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+        const blob = new Blob(['\uFEFF', csv], {type: 'text/csv;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'LR5_journal.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function analyze(records) {
+        const runs = new Map();
+        for (const record of records) {
+            const id = record?.context?.correlation_id;
+            const time = record?.context?.elapsed_ms;
+            if (typeof id !== 'string' || !id || !Number.isFinite(time) || time < 0 || typeof record.action !== 'string') {
+                throw new Error('Запись журнала должна содержать действие, код прогона и время в миллисекундах.');
+            }
+            if (!runs.has(id)) runs.set(id, []);
+            runs.get(id).push(record);
+        }
+        return Array.from(runs, ([id, entries]) => {
+            entries.sort((a, b) => a.context.elapsed_ms - b.context.elapsed_ms);
+            const start = entries.findIndex((event) => event.action === 'scenario_start' && event.outcome === 'success');
+            if (start === -1) throw new Error('В журнале отсутствует начало прогона ' + id + '.');
+            const startTime = entries[start].context.elapsed_ms;
+            const milestones = [];
+            for (const event of entries.slice(start + 1)) {
+                if (event.outcome !== 'success') continue;
+                if (event.action === 'clear_dates') {
+                    milestones.length = Math.min(milestones.length, 3);
+                    continue;
+                }
+                const phase = phases.findIndex(([action]) => event.action === action);
+                if (phase < 0 || phase > milestones.length) continue;
+                milestones.length = phase;
+                milestones.push(event);
+                if (milestones.length === phases.length) break;
+            }
+            const steps = milestones.map((event, i) =>
+                (event.context.elapsed_ms - (milestones[i - 1]?.context.elapsed_ms ?? startTime)) / 1000
+            );
+            return {milestones, steps};
+        });
+    }
+
+    byId('download-log').addEventListener('click', downloadCsv);
+
+    function restore() {
+        readStoredRuns();
+        let state;
+        try {
+            const fragment = new URLSearchParams(location.hash.slice(1));
+            state = JSON.parse(fragment.get('log') || 'null');
+        } catch {
+            // A damaged fragment starts a fresh run.
+        }
+        mergeRuns(state?.archive);
+        scenarioId = state?.scenarioId ?? '2';
+        actor = state?.actor ?? {id: 'client-01', role: 'client'};
+        if (typeof state?.runId === 'string' && Number.isFinite(state.runStart) && Array.isArray(state.events)) {
+            ({runId, runStart, events} = state);
+            const saved = archived.get(runId);
+            if (saved?.length > events.length) events = saved;
+            saveRuns();
+        } else {
+            start();
+            saveRuns();
+        }
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    function navigate(page, params, startNewRun, nextScenario = '2', nextActor = {id: 'client-01', role: 'client'}) {
+        const destination = new URL(page, location.href);
+        destination.search = new URLSearchParams(params);
+        saveRuns();
+        const archive = [...archived.values()].filter(entries => startNewRun || entries[0].context.correlation_id !== runId);
+        const state = startNewRun
+            ? {archive, scenarioId: nextScenario, actor: nextActor}
+            : {archive, runId, runStart, events, scenarioId, actor};
+        // Keep the journal intact between pages opened as local files.
+        destination.hash = new URLSearchParams({log: JSON.stringify(state)});
+        openScreen(destination, true);
+    }
+
+    function view(target, extra = {}) {
+        record('page_view', 'screen', target, 'success', extra);
+    }
+
+    function go(page, params = {}, action) {
+        const query = new URLSearchParams(params);
+        const house = query.get('house');
+        const view = query.get('view');
+        const screen = page === 'account.html' ? 'account' : page === 'proto1.html' ? 'home' : view === 'contacts' ? 'contacts' : 'catalog';
+        const defaultAction = page === 'proto_info.html' ? 'open_house'
+            : page === 'proto_booking.html' ? 'open_calendar'
+            : screen === 'home' ? 'open_home'
+            : screen === 'contacts' ? 'open_contacts'
+            : query.get('all') === '1' ? 'show_all_houses' : 'open_catalog';
+        record(action ?? defaultAction, house ? 'house' : 'screen', house ?? screen, 'success', {destination: page});
+        const startNewRun = page === 'proto1.html' && defaultAction === 'open_home' && !action
+            && events.some(event => event.action === 'scenario_end');
+        navigate(page, query, startNewRun);
+    }
+
+    function finish() {
+        if (!events.some(event => event.action === 'scenario_end')) {
+            record('scenario_end', 'session', runId, 'success', {status: 'completed'});
+        }
+    }
+
+    function begin(number, profile, page, params = {}) {
+        navigate(page, params, true, String(number), profile);
+    }
+
+    return {restore, record, view, go, finish, begin, scenario: () => scenarioId};
+})();
+
+
+(async function () {
+await resort.loadHouses();
+const byId = (id) => document.getElementById(id);
+const houses = resort.houses();
+const rubles = new Intl.NumberFormat('ru-RU', {style: 'currency', currency: 'RUB', maximumFractionDigits: 0});
+const params = new URLSearchParams(location.search);
+journal.restore();
+byId('nav-account').addEventListener('click', () => journal.go('account.html', {}, 'open_account'));
+
+function showScreen(screen) {
+    document.querySelectorAll('[data-screen]').forEach((section) => {
+        section.hidden = section.dataset.screen !== screen;
+    });
+    document.querySelectorAll('nav button').forEach((button) => button.removeAttribute('aria-current'));
+    byId('nav-' + screen)?.setAttribute('aria-current', 'page');
+    const heading = screen === 'catalog' ? byId('catalog-heading') : document.querySelector('[data-screen="' + screen + '"] h2');
+    if (screen !== 'home') heading?.focus({preventScroll: true});
+    window.scrollTo(0, 0);
+}
+
+const filterKeys = ['minPrice', 'maxPrice', 'checkIn', 'checkOut', 'guests'];
+const filters = new URLSearchParams(filterKeys.flatMap(key => {
+    const value = params.get(key);
+    return value ? [[key, value]] : [];
+}));
+const hasFilters = filters.size > 0;
+const showAll = params.get('all') === '1' && !hasFilters;
+const catalogState = new URLSearchParams(filters);
+if (showAll) catalogState.set('all', '1');
+
+function isDemoDate(value) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && value >= '2026-11-21' && value <= '2026-12-31'
+        && Number.isFinite(Date.parse(value))
+        && new Date(value).toISOString().slice(0, 10) === value;
+}
+
+function matchesFilters(house) {
+    const min = Number(filters.get('minPrice') ?? 0);
+    const max = Number(filters.get('maxPrice') ?? Infinity);
+    const guests = Number(filters.get('guests') ?? 1);
+    const checkIn = filters.get('checkIn');
+    const checkOut = filters.get('checkOut');
+    if (!(min >= 0 && min <= house.rate && house.rate <= max && Number.isInteger(guests)
+        && guests >= 1 && guests <= Number.parseInt(house.capacity, 10))) return false;
+    if (!checkIn && !checkOut) return true;
+    return isDemoDate(checkIn) && isDemoDate(checkOut) && checkIn < checkOut
+        && !house.busy.some(date => date >= checkIn && date <= checkOut);
+}
+
+function openCatalog() {
+    const visibleHouses = hasFilters ? houses.filter(matchesFilters) : showAll ? houses : houses.slice(0, 3);
+    byId('catalog-cards').replaceChildren(...visibleHouses.map(createCard));
+    byId('filter-summary').hidden = !hasFilters;
+    byId('filter-summary').textContent = 'Найдено по фильтрам: ' + visibleHouses.length + ' из ' + houses.length;
+    byId('edit-filters').hidden = !hasFilters;
+    byId('catalog-empty').hidden = visibleHouses.length > 0;
+    showScreen('catalog');
+    const preview = !hasFilters && !showAll;
+    byId('catalog-heading').textContent = preview ? 'Популярные направления' : 'Каталог домиков';
+    byId('catalog-heading').classList.toggle('gallery-title', preview);
+    byId('catalog-hero').hidden = !preview;
+    byId('show-more').hidden = showAll;
+    journal.view('Загородный отдых — Каталог', {
+        results: visibleHouses.length, ...(hasFilters ? {filters: Object.fromEntries(filters)} : {})
+    });
+}
+
+function createCard(item) {
+    const card = document.createElement('article');
+    card.className = 'card';
+    const photo = document.createElement('img');
+    photo.className = 'card-img';
+    photo.src = item.photo || '' + item.id + '.webp';
+    photo.alt = item.photoAlt;
+    photo.decoding = 'async';
+    const content = document.createElement('div');
+    content.className = 'card-content';
+    const title = document.createElement('h3');
+    title.textContent = item.title;
+    const details = document.createElement('p');
+    details.textContent = 'До ' + item.capacity + ' · ' + rubles.format(item.rate) + ' за ночь';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = 'Подробнее';
+    button.setAttribute('aria-label', 'Подробнее: ' + item.title);
+    button.addEventListener('click', () => journal.go('proto_info.html', {
+        house: item.id, catalog: catalogState.toString()
+    }));
+    content.append(title, details, button);
+    card.append(photo, content);
+    return card;
+}
+byId('open-catalog').addEventListener('click', () => journal.go('proto2.html', {all: '1'}));
+byId('edit-filters').addEventListener('click', () => journal.go('proto1.html', filters, 'edit_filters'));
+byId('nav-home').addEventListener('click', () => journal.go('proto1.html'));
+for (const id of ['nav-catalog', 'contacts-catalog']) {
+    byId(id).addEventListener('click', () => {
+        journal.record('open_catalog', 'screen', 'catalog');
+        openCatalog();
+    });
+}
+byId('nav-contacts').addEventListener('click', () => {
+    journal.record('open_contacts', 'screen', 'contacts');
+    showContacts();
+});
+function showContacts() {
+    showScreen('contacts');
+    journal.view('Загородный отдых — Контакты');
+}
+if (params.get('view') === 'contacts') showContacts();
+else openCatalog();
+
+byId('toggle-grid').addEventListener('click', () => {
+    const grid = byId('grid-overlay');
+    grid.hidden = !grid.hidden;
+    byId('toggle-grid').setAttribute('aria-pressed', String(!grid.hidden));
+    journal.record('toggle_grid', 'screen', 'grid', 'success', {visible: !grid.hidden});
+});
+})();
+
+}},
+"proto_info.html": {title: "Загородный отдых · Информация о домике", css: "\n* { margin: 0; padding: 0; box-sizing: border-box; }\nbody { font-family: 'Segoe UI', Tahoma, sans-serif; background: #F4F1EA; color: #3E2723; }\n.container { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; }\nheader, footer { grid-column: 1 / -1; background: #4E342E; color: #F4F1EA; padding: 24px; border-radius: 8px; text-align: center; }\nnav ul { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; list-style: none; text-align: center; }\nnav li { grid-column: span 4; min-width: 0; }\nnav button { width: 100%; border: 0; background: none; color: #F4F1EA; font-weight: bold; font-size: 18px; overflow-wrap: anywhere; }\nnav button[aria-current=\"page\"] { text-decoration: underline; text-underline-offset: 5px; }\nnav { grid-column: 1 / -1; background: #6D4C41; padding: 16px 24px; border-radius: 8px; }\nsection { grid-column: 1 / -1; background: transparent; padding: 32px 0; }\n.hero-section { background: #A1887F; color: white; text-align: center; padding: 60px 20px; border-radius: 8px; }\n.hero-section h2 { font-size: 32px; margin-bottom: 16px; text-shadow: 1px 1px 4px rgba(0,0,0,0.5); }\n.gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 24px; }\n.card { background: #FFF; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }\n.card-img { height: 200px; background: #D7CCC8; display: flex; align-items: center; justify-content: center; color: #5D4037; font-weight: bold; border-bottom: 2px solid #F4F1EA; }\n.card-content { padding: 16px; text-align: center; }\n.btn { display: inline-block; padding: 12px 24px; background: #4E6B59; color: white; border-radius: 6px; text-decoration: none; font-weight: bold; margin-top: 16px; }\n.cta-section { text-align: center; background: #EFEBE1; border: 2px dashed #A1887F; border-radius: 8px; padding: 32px; }\n@media (max-width: 768px) {\n    .gallery { grid-template-columns: 1fr; }\n    nav ul { gap: 6px; }\n    nav button { font-size: 14px; }\n}\nbutton { font: inherit; cursor: pointer; }\nbutton:disabled { cursor: default; opacity: .65; }\nbutton:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid #976728; outline-offset: 3px; }\n.btn { border: 0; }\n.panel { padding: clamp(16px, 3vw, 32px); background: #fff; border-radius: 8px; }\n.panel h2 { margin: 12px 0 8px; }\n.panel p + p { margin-top: 8px; }\n.back { background: none; border: 0; color: #5b4636; text-decoration: underline; }\n.calendar-toolbar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }\n.calendar-toolbar { justify-content: space-between; margin: 20px 0 12px; }\n.calendar-toolbar h3 { text-transform: capitalize; }\n.secondary { padding: 7px 10px; border: 1px solid #8b6a57; border-radius: 6px; background: #fff; color: #3e2723; }\n.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; text-align: center; }\n.weekday { font-size: .85rem; padding: 5px 0; }\n.day { min-height: 42px; border: 1px solid #9caa9f; border-radius: 5px; color: #2c4535; background: #e7efe5; }\n.day.busy { background: #f2e7de; color: #6f4031; border-color: #cba691; text-decoration: line-through; }\n.day.selected { background: #4e6b59; color: white; }\n.day.between { background: #cbdccb; }\n.day.past { background: #eee; color: #444; border-color: #ccc; }\n.legend { margin: 12px 0; font-size: .9rem; }\n.legend span { display: inline-block; margin-right: 12px; }\n.legend b { padding: 1px 5px; border-radius: 3px; }\n.feedback { min-height: 1.5em; margin-top: 12px; font-weight: bold; }\n.feedback[data-error=\"true\"] { color: #8a321e; }\n#selected-dates { margin-top: 14px; }\n#date-result { padding: 12px; margin-top: 12px; border-radius: 6px; background: #e7efe5; }\n@media (max-width: 420px) {\n    .calendar-grid { gap: 3px; }\n    .calendar-toolbar { gap: 4px; }\n    .calendar-toolbar h3 { font-size: 1rem; }\n}\n\n.gallery-title {\n    text-align: center;\n}\n.legend-free {\n    background: #e7efe5;\n}\n.legend-busy {\n    background: #f2e7de;\n}\n.legend-selected {\n    background: #4e6b59;\n    color: white;\n}\n#toggle-grid, #download-log {\n    position: fixed;\n    bottom: 20px;\n    z-index: 10000;\n    padding: 12px 20px;\n    background: #4E342E;\n    color: white;\n    border: none;\n    border-radius: 8px;\n    cursor: pointer;\n    font-weight: bold;\n    box-shadow: 0 4px 8px rgba(0,0,0,0.2);\n    font-family: Arial, sans-serif;\n    font-size: 13.3333px;\n}\n#toggle-grid { right: 20px; }\n#download-log { left: 20px; }\n@media (max-width: 420px) {\n    #toggle-grid, #download-log { bottom: 12px; max-width: calc(50% - 18px); padding-inline: 10px; }\n    #toggle-grid { right: 12px; }\n    #download-log { left: 12px; }\n}\n#grid-overlay {\n    position: fixed;\n    top: 0;\n    left: 50%;\n    transform: translateX(-50%);\n    width: 100%;\n    max-width: 1200px;\n    height: 100vh;\n    grid-template-columns: repeat(12, minmax(0, 1fr));\n    gap: 24px;\n    padding: 0 16px;\n    pointer-events: none;\n    z-index: 9999;\n    background-image: repeating-linear-gradient(to bottom, transparent, transparent 39px, rgba(200, 150, 100, 0.4) 39px, rgba(200, 150, 100, 0.4) 40px);\n}\n#grid-overlay:not([hidden]) {\n    display: grid;\n}\n#grid-overlay > div {\n    background: rgba(200, 150, 100, 0.15);\n}\n.house-photo {\n    display: block;\n    width: 100%;\n    height: clamp(200px, 48vw, 440px);\n    object-fit: cover;\n    margin: 12px 0 16px;\n    border-radius: 8px;\n    background: #D7CCC8;\n}\n.interior-photos:not(:empty) { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0; }\n.interior-photos img { width: min(100%, 220px); height: auto; border-radius: 6px; }\n.house-photo[hidden] { display: none; }\n\nnav li { grid-column: span 3; } @media (max-width: 520px) { nav li { grid-column: span 6; } }", markup: "\n\u003cdiv class=\"container\">\n    \u003cheader>\u003ch1>Загородный отдых\u003c/h1>\u003c/header>\n    \n    \u003cnav aria-label=\"Основное меню\">\n        \u003cul>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-home\">Главная\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-catalog\" aria-current=\"page\">Каталог домиков\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-contacts\">Контакты\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-account\">Личный кабинет\u003c/button>\u003c/li>\n        \u003c/ul>\n    \u003c/nav>\n\n    \u003csection class=\"panel\">\n        \u003cbutton type=\"button\" class=\"back\" id=\"back-catalog\">← Назад в каталог\u003c/button>\n        \u003ch2 id=\"house-title\" tabindex=\"-1\">\u003c/h2>\n        \u003cimg class=\"house-photo\" id=\"house-photo\" alt=\"\" decoding=\"async\" hidden>\n        \u003cdiv id=\"interior-photos\" class=\"interior-photos\">\u003c/div>\n        \u003cp id=\"house-description\">\u003c/p>\n        \u003cp id=\"house-details\">\u003c/p>\n        \u003cbutton type=\"button\" class=\"btn\" id=\"open-calendar\">Календарь занятости\u003c/button>\n    \u003c/section>\n\n    \u003cfooter>\u003cp>© 2026 Система бронирования\u003c/p>\u003c/footer>\n\u003c/div>\n\n\u003cbutton type=\"button\" id=\"download-log\">Скачать CSV\u003c/button>\n\n\u003c!-- Кнопка и визуальная сетка -->\n\u003cbutton type=\"button\" id=\"toggle-grid\" aria-controls=\"grid-overlay\" aria-pressed=\"false\">Показать / Скрыть сетку\u003c/button>\n\u003cdiv id=\"grid-overlay\" aria-hidden=\"true\" hidden>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n\u003c/div>\n\n\n\n\n",
+init(location, history) {
+const journal = (() => {
+    const byId = (id) => document.getElementById(id);
+    const phases = [
+        ['open_catalog', 'Открытие каталога', 3.1],
+        ['open_house', 'Выбор домика', 2.7],
+        ['open_calendar', 'Открытие календаря', 2.7],
+        ['select_check_in', 'Поиск свободных дат и выбор заезда', 2.7],
+        ['select_check_out', 'Выбор выезда', 2.7],
+        ['confirm_dates', 'Проверка и подтверждение дат', 2.7]
+    ];
+    const storageKey = 'lr5-testing-history-v1';
+    const archived = new Map();
+    const currentPage = location.pathname.split('/').at(-1);
+    let runId, events, runStart;
+    let scenarioId = '2';
+    let actor = {id: 'client-01', role: 'client'};
+
+    function mergeRuns(runs) {
+        if (!Array.isArray(runs)) return;
+        for (const entries of runs) {
+            const id = entries?.[0]?.context?.correlation_id;
+            if (!id || !Array.isArray(entries)) continue;
+            if (entries.length > (archived.get(id)?.length ?? 0)) archived.set(id, entries);
+        }
+    }
+
+    function readStoredRuns() {
+        try {
+            mergeRuns(JSON.parse(localStorage.getItem(storageKey) ?? '[]'));
+        } catch {
+            // Navigation also carries the archive for browsers with restricted file storage.
+        }
+    }
+
+    function saveRuns() {
+        readStoredRuns();
+        if (events?.length > 1) mergeRuns([events]);
+        try {
+            localStorage.setItem(storageKey, JSON.stringify([...archived.values()]));
+        } catch {
+            // The current in-memory archive is still available for export.
+        }
+    }
+
+    function allEvents() {
+        saveRuns();
+        const runs = [...archived.values()];
+        if (!runs.length && events?.length) runs.push(events);
+        return runs.sort((a, b) => Date.parse(a[0].timestamp) - Date.parse(b[0].timestamp)).flat();
+    }
+
+    function start() {
+        runId = globalThis.crypto?.randomUUID?.() ?? ('run-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+        events = [];
+        runStart = performance.timeOrigin + performance.now();
+        record('scenario_start', 'session', runId);
+    }
+
+    function record(action, type, id, outcome = 'success', extra = {}) {
+        const {changes, ...context} = extra;
+        events.push({
+            timestamp: new Date().toISOString(),
+            page: currentPage,
+            actor: {...actor},
+            action,
+            object: {type, id},
+            outcome,
+            ...(changes ? {changes} : {}),
+            context: {
+                correlation_id: runId,
+                scenario_id: scenarioId,
+                elapsed_ms: Math.max(0, Math.round(performance.timeOrigin + performance.now() - runStart)),
+                ...context
+            }
+        });
+        if (events.length > 1) saveRuns();
+    }
+
+    function csvCell(value) {
+        if (value === undefined || value === null) return '';
+        if (typeof value === 'number') return String(value).replace('.', ',');
+        const text = String(value);
+        // Treat values supplied by old logs as text in spreadsheet programs.
+        const safe = /^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text;
+        return '"' + safe.replace(/"/g, '""') + '"';
+    }
+
+    function downloadCsv() {
+        record('export_log', 'file', 'CSV');
+        const records = allEvents().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        const timings = new Map();
+        for (const run of analyze(records.filter(event => (event.context.scenario_id ?? '2') === '2'))) {
+            run.milestones.forEach((event, i) => timings.set(event, {
+                step: i + 1, duration: run.steps[i], theory: phases[i][2]
+            }));
+        }
+        const rows = [
+            ['timestamp', 'page', 'run_id', 'actor_id', 'actor_role', 'action', 'target', 'outcome',
+                'relative_time_sec', 'step', 'step_time_sec', 'theory_time_sec', 'context', 'scenario_id'],
+            ...records.map(event => {
+                const {correlation_id, elapsed_ms, scenario_id, ...details} = event.context;
+                const timing = timings.get(event);
+                if (event.changes) details.changes = event.changes;
+                return [
+                    event.timestamp, event.page, correlation_id, event.actor?.id, event.actor?.role,
+                    event.action, event.object?.id, event.outcome, elapsed_ms / 1000, timing?.step,
+                    timing?.duration, timing?.theory, JSON.stringify(details), scenario_id ?? '2'
+                ];
+            })
+        ];
+        const csv = rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+        const blob = new Blob(['\uFEFF', csv], {type: 'text/csv;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'LR5_journal.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function analyze(records) {
+        const runs = new Map();
+        for (const record of records) {
+            const id = record?.context?.correlation_id;
+            const time = record?.context?.elapsed_ms;
+            if (typeof id !== 'string' || !id || !Number.isFinite(time) || time < 0 || typeof record.action !== 'string') {
+                throw new Error('Запись журнала должна содержать действие, код прогона и время в миллисекундах.');
+            }
+            if (!runs.has(id)) runs.set(id, []);
+            runs.get(id).push(record);
+        }
+        return Array.from(runs, ([id, entries]) => {
+            entries.sort((a, b) => a.context.elapsed_ms - b.context.elapsed_ms);
+            const start = entries.findIndex((event) => event.action === 'scenario_start' && event.outcome === 'success');
+            if (start === -1) throw new Error('В журнале отсутствует начало прогона ' + id + '.');
+            const startTime = entries[start].context.elapsed_ms;
+            const milestones = [];
+            for (const event of entries.slice(start + 1)) {
+                if (event.outcome !== 'success') continue;
+                if (event.action === 'clear_dates') {
+                    milestones.length = Math.min(milestones.length, 3);
+                    continue;
+                }
+                const phase = phases.findIndex(([action]) => event.action === action);
+                if (phase < 0 || phase > milestones.length) continue;
+                milestones.length = phase;
+                milestones.push(event);
+                if (milestones.length === phases.length) break;
+            }
+            const steps = milestones.map((event, i) =>
+                (event.context.elapsed_ms - (milestones[i - 1]?.context.elapsed_ms ?? startTime)) / 1000
+            );
+            return {milestones, steps};
+        });
+    }
+
+    byId('download-log').addEventListener('click', downloadCsv);
+
+    function restore() {
+        readStoredRuns();
+        let state;
+        try {
+            const fragment = new URLSearchParams(location.hash.slice(1));
+            state = JSON.parse(fragment.get('log') || 'null');
+        } catch {
+            // A damaged fragment starts a fresh run.
+        }
+        mergeRuns(state?.archive);
+        scenarioId = state?.scenarioId ?? '2';
+        actor = state?.actor ?? {id: 'client-01', role: 'client'};
+        if (typeof state?.runId === 'string' && Number.isFinite(state.runStart) && Array.isArray(state.events)) {
+            ({runId, runStart, events} = state);
+            const saved = archived.get(runId);
+            if (saved?.length > events.length) events = saved;
+            saveRuns();
+        } else {
+            start();
+            saveRuns();
+        }
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    function navigate(page, params, startNewRun, nextScenario = '2', nextActor = {id: 'client-01', role: 'client'}) {
+        const destination = new URL(page, location.href);
+        destination.search = new URLSearchParams(params);
+        saveRuns();
+        const archive = [...archived.values()].filter(entries => startNewRun || entries[0].context.correlation_id !== runId);
+        const state = startNewRun
+            ? {archive, scenarioId: nextScenario, actor: nextActor}
+            : {archive, runId, runStart, events, scenarioId, actor};
+        // Keep the journal intact between pages opened as local files.
+        destination.hash = new URLSearchParams({log: JSON.stringify(state)});
+        openScreen(destination, true);
+    }
+
+    function view(target, extra = {}) {
+        record('page_view', 'screen', target, 'success', extra);
+    }
+
+    function go(page, params = {}, action) {
+        const query = new URLSearchParams(params);
+        const house = query.get('house');
+        const view = query.get('view');
+        const screen = page === 'account.html' ? 'account' : page === 'proto1.html' ? 'home' : view === 'contacts' ? 'contacts' : 'catalog';
+        const defaultAction = page === 'proto_info.html' ? 'open_house'
+            : page === 'proto_booking.html' ? 'open_calendar'
+            : screen === 'home' ? 'open_home'
+            : screen === 'contacts' ? 'open_contacts'
+            : query.get('all') === '1' ? 'show_all_houses' : 'open_catalog';
+        record(action ?? defaultAction, house ? 'house' : 'screen', house ?? screen, 'success', {destination: page});
+        const startNewRun = page === 'proto1.html' && defaultAction === 'open_home' && !action
+            && events.some(event => event.action === 'scenario_end');
+        navigate(page, query, startNewRun);
+    }
+
+    function finish() {
+        if (!events.some(event => event.action === 'scenario_end')) {
+            record('scenario_end', 'session', runId, 'success', {status: 'completed'});
+        }
+    }
+
+    function begin(number, profile, page, params = {}) {
+        navigate(page, params, true, String(number), profile);
+    }
+
+    return {restore, record, view, go, finish, begin, scenario: () => scenarioId};
+})();
+
+
+(async function () {
+await resort.loadHouses();
+const byId = (id) => document.getElementById(id);
+const houses = resort.houses();
+const rubles = new Intl.NumberFormat('ru-RU', {style: 'currency', currency: 'RUB', maximumFractionDigits: 0});
+const params = new URLSearchParams(location.search);
+journal.restore();
+byId('nav-account').addEventListener('click', () => journal.go('account.html', {}, 'open_account'));
+
+const house = houses.find((item) => item.id === params.get('house')) || houses[0];
+byId('house-title').textContent = house.title;
+const photo = byId('house-photo');
+photo.alt = house.photoAlt;
+photo.src = house.photo || '' + house.id + '.webp';
+photo.hidden = false;
+for (const [index, src] of (house.photos ?? []).slice(1).entries()) {
+    const interior = document.createElement('img');
+    interior.src = src;
+    interior.alt = 'Интерьер: ' + house.title + ', фото ' + (index + 2);
+    byId('interior-photos').append(interior);
+}
+byId('house-description').textContent = house.description;
+byId('house-details').textContent = 'До ' + house.capacity + ' · ' + rubles.format(house.rate) + ' за ночь';
+journal.view('Загородный отдых — Карточка домика', {house: house.id, name: house.title});
+byId('back-catalog').addEventListener('click', () => journal.go('proto2.html', new URLSearchParams(params.get('catalog') ?? ''), 'back_to_catalog'));
+byId('open-calendar').addEventListener('click', () => journal.go('proto_booking.html', {house: house.id, catalog: params.get('catalog') ?? ''}));
+for (const [id, view] of [['nav-home', 'home'], ['nav-catalog', 'catalog'], ['nav-contacts', 'contacts']]) {
+    byId(id).addEventListener('click', () => journal.go(view === 'home' ? 'proto1.html' : 'proto2.html', {view}));
+}
+
+byId('toggle-grid').addEventListener('click', () => {
+    const grid = byId('grid-overlay');
+    grid.hidden = !grid.hidden;
+    byId('toggle-grid').setAttribute('aria-pressed', String(!grid.hidden));
+    journal.record('toggle_grid', 'screen', 'grid', 'success', {visible: !grid.hidden});
+});
+})();
+
+}},
+"proto_booking.html": {title: "Загородный отдых · Календарь занятости", css: "\n* { margin: 0; padding: 0; box-sizing: border-box; }\nbody { font-family: 'Segoe UI', Tahoma, sans-serif; background: #F4F1EA; color: #3E2723; }\n.container { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; }\nheader, footer { grid-column: 1 / -1; background: #4E342E; color: #F4F1EA; padding: 24px; border-radius: 8px; text-align: center; }\nnav ul { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 24px; list-style: none; text-align: center; }\nnav li { grid-column: span 4; min-width: 0; }\nnav button { width: 100%; border: 0; background: none; color: #F4F1EA; font-weight: bold; font-size: 18px; overflow-wrap: anywhere; }\nnav button[aria-current=\"page\"] { text-decoration: underline; text-underline-offset: 5px; }\nnav { grid-column: 1 / -1; background: #6D4C41; padding: 16px 24px; border-radius: 8px; }\nsection { grid-column: 1 / -1; background: transparent; padding: 32px 0; }\n.hero-section { background: #A1887F; color: white; text-align: center; padding: 60px 20px; border-radius: 8px; }\n.hero-section h2 { font-size: 32px; margin-bottom: 16px; text-shadow: 1px 1px 4px rgba(0,0,0,0.5); }\n.gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 24px; }\n.card { background: #FFF; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }\n.card-img { height: 200px; background: #D7CCC8; display: flex; align-items: center; justify-content: center; color: #5D4037; font-weight: bold; border-bottom: 2px solid #F4F1EA; }\n.card-content { padding: 16px; text-align: center; }\n.btn { display: inline-block; padding: 12px 24px; background: #4E6B59; color: white; border-radius: 6px; text-decoration: none; font-weight: bold; margin-top: 16px; }\n.cta-section { text-align: center; background: #EFEBE1; border: 2px dashed #A1887F; border-radius: 8px; padding: 32px; }\n@media (max-width: 768px) {\n    .gallery { grid-template-columns: 1fr; }\n    nav ul { gap: 6px; }\n    nav button { font-size: 14px; }\n}\nbutton { font: inherit; cursor: pointer; }\nbutton:disabled { cursor: default; opacity: .65; }\nbutton:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline: 3px solid #976728; outline-offset: 3px; }\n.btn { border: 0; }\n.panel { padding: clamp(16px, 3vw, 32px); background: #fff; border-radius: 8px; }\n.panel h2 { margin: 12px 0 8px; }\n.panel p + p { margin-top: 8px; }\n.back { background: none; border: 0; color: #5b4636; text-decoration: underline; }\n.calendar-toolbar, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }\n.calendar-toolbar { justify-content: space-between; margin: 20px 0 12px; }\n.calendar-toolbar h3 { text-transform: capitalize; }\n.secondary { padding: 7px 10px; border: 1px solid #8b6a57; border-radius: 6px; background: #fff; color: #3e2723; }\n.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; text-align: center; }\n.weekday { font-size: .85rem; padding: 5px 0; }\n.day { min-height: 42px; border: 1px solid #9caa9f; border-radius: 5px; color: #2c4535; background: #e7efe5; }\n.day.busy { background: #f2e7de; color: #6f4031; border-color: #cba691; text-decoration: line-through; }\n.day.selected { background: #4e6b59; color: white; }\n.day.between { background: #cbdccb; }\n.day.past { background: #eee; color: #444; border-color: #ccc; }\n.legend { margin: 12px 0; font-size: .9rem; }\n.legend span { display: inline-block; margin-right: 12px; }\n.legend b { padding: 1px 5px; border-radius: 3px; }\n.feedback { min-height: 1.5em; margin-top: 12px; font-weight: bold; }\n.feedback[data-error=\"true\"] { color: #8a321e; }\n#selected-dates { margin-top: 14px; }\n#date-result { padding: 12px; margin-top: 12px; border-radius: 6px; background: #e7efe5; }\n#booking-form { margin-top: 16px; }\n#booking-form label { display: block; margin-top: 12px; font-weight: 600; }\n#booking-form input { display: block; width: min(100%, 420px); margin-top: 6px; padding: 10px; border: 1px solid #b8a499; border-radius: 6px; font: inherit; }\n#booking-status:not(:empty) { margin-top: 12px; }\n@media (max-width: 420px) {\n    .calendar-grid { gap: 3px; }\n    .calendar-toolbar { gap: 4px; }\n    .calendar-toolbar h3 { font-size: 1rem; }\n}\n\n.gallery-title {\n    text-align: center;\n}\n.legend-free {\n    background: #e7efe5;\n}\n.legend-busy {\n    background: #f2e7de;\n}\n.legend-selected {\n    background: #4e6b59;\n    color: white;\n}\n#toggle-grid, #download-log {\n    position: fixed;\n    bottom: 20px;\n    z-index: 10000;\n    padding: 12px 20px;\n    background: #4E342E;\n    color: white;\n    border: none;\n    border-radius: 8px;\n    cursor: pointer;\n    font-weight: bold;\n    box-shadow: 0 4px 8px rgba(0,0,0,0.2);\n    font-family: Arial, sans-serif;\n    font-size: 13.3333px;\n}\n#toggle-grid { right: 20px; }\n#download-log { left: 20px; }\n@media (max-width: 420px) {\n    #toggle-grid, #download-log { bottom: 12px; max-width: calc(50% - 18px); padding-inline: 10px; }\n    #toggle-grid { right: 12px; }\n    #download-log { left: 12px; }\n}\n#grid-overlay {\n    position: fixed;\n    top: 0;\n    left: 50%;\n    transform: translateX(-50%);\n    width: 100%;\n    max-width: 1200px;\n    height: 100vh;\n    grid-template-columns: repeat(12, minmax(0, 1fr));\n    gap: 24px;\n    padding: 0 16px;\n    pointer-events: none;\n    z-index: 9999;\n    background-image: repeating-linear-gradient(to bottom, transparent, transparent 39px, rgba(200, 150, 100, 0.4) 39px, rgba(200, 150, 100, 0.4) 40px);\n}\n#grid-overlay:not([hidden]) {\n    display: grid;\n}\n#grid-overlay > div {\n    background: rgba(200, 150, 100, 0.15);\n}\n.booking-notes { margin-top: 24px; }\n.booking-notes h3 { margin-bottom: 8px; }\n.booking-quote {\n    margin-top: 12px;\n    padding: 14px 16px;\n    background: #f4f1ea;\n    border: 1px solid #d7ccc8;\n    border-radius: 8px;\n}\n.booking-quote dt { font-weight: bold; }\n.booking-quote dd { margin-top: 4px; }\n\nnav li { grid-column: span 3; } @media (max-width: 520px) { nav li { grid-column: span 6; } }", markup: "\n\u003cdiv class=\"container\">\n    \u003cheader>\u003ch1>Загородный отдых\u003c/h1>\u003c/header>\n    \n    \u003cnav aria-label=\"Основное меню\">\n        \u003cul>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-home\">Главная\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-catalog\" aria-current=\"page\">Каталог домиков\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-contacts\">Контакты\u003c/button>\u003c/li>\n            \u003cli>\u003cbutton type=\"button\" id=\"nav-account\">Личный кабинет\u003c/button>\u003c/li>\n        \u003c/ul>\n    \u003c/nav>\n\n    \u003csection class=\"panel\">\n        \u003cbutton type=\"button\" class=\"back\" id=\"back-house\">← К карточке домика\u003c/button>\n        \u003ch2 tabindex=\"-1\">Календарь занятости\u003c/h2>\n        \u003cp id=\"calendar-house\">\u003c/p>\n        \u003cp id=\"nightly-rate\">\u003c/p>\n        \u003cp>Заезд с 15:00 · выезд до 12:00\u003c/p>\n        \u003cp id=\"date-instruction\">Выберите дату заезда, затем дату выезда.\u003c/p>\n        \u003cdiv class=\"calendar-toolbar\">\n            \u003cbutton type=\"button\" class=\"secondary\" id=\"prev-month\" aria-label=\"Предыдущий месяц\">←\u003c/button>\n            \u003ch3 id=\"calendar-month\" aria-live=\"polite\">\u003c/h3>\n            \u003cbutton type=\"button\" class=\"secondary\" id=\"next-month\" aria-label=\"Следующий месяц\">→\u003c/button>\n        \u003c/div>\n        \u003cdiv class=\"calendar-grid\" id=\"calendar-days\" role=\"group\" aria-labelledby=\"calendar-month\" aria-describedby=\"date-instruction\">\u003c/div>\n        \u003cp class=\"legend\">\u003cspan>\u003cb class=\"legend-free\">Свободно\u003c/b>\u003c/span>\u003cspan>\u003cb class=\"legend-busy\">\u003cs>Занято\u003c/s>\u003c/b>\u003c/span>\u003cspan>\u003cb class=\"legend-selected\">Выбрано\u003c/b>\u003c/span>\u003c/p>\n        \u003cp id=\"selected-dates\">\u003c/p>\n        \u003cdl class=\"booking-quote\">\n            \u003cdt>Стоимость проживания\u003c/dt>\n            \u003cdd id=\"booking-total\" aria-live=\"polite\">\u003c/dd>\n        \u003c/dl>\n        \u003cp id=\"calendar-feedback\" class=\"feedback\" role=\"status\">\u003c/p>\n        \u003cdiv class=\"actions\">\n            \u003cbutton type=\"button\" class=\"btn\" id=\"confirm-dates\" disabled>Подтвердить даты\u003c/button>\n            \u003cbutton type=\"button\" class=\"secondary\" id=\"clear-dates\" disabled>Сбросить даты\u003c/button>\n        \u003c/div>\n        \u003cp id=\"date-result\" tabindex=\"-1\" hidden>\u003c/p>\n        \u003cform id=\"booking-form\" hidden>\n            \u003clabel for=\"guest-name\">Фамилия гостя\u003c/label>\n            \u003cinput id=\"guest-name\" name=\"guestName\" type=\"text\" autocomplete=\"family-name\" maxlength=\"120\" required>\n            \u003clabel for=\"guest-count\">Количество гостей\u003c/label>\n            \u003cinput id=\"guest-count\" type=\"number\" min=\"1\" step=\"1\" required>\n            \u003cbutton class=\"btn\" id=\"book-house\" type=\"submit\">Забронировать\u003c/button>\n        \u003c/form>\n        \u003cp id=\"booking-status\" role=\"status\">\u003c/p>\n        \u003cbutton type=\"button\" class=\"secondary\" id=\"view-saved-booking\" hidden>Открыть мои бронирования\u003c/button>\n        \u003cdiv class=\"booking-notes\">\n            \u003ch3>Контакты для связи\u003c/h3>\n            \u003cp>По вопросам заселения и бронирования обращайтесь к администратору.\u003c/p>\n        \u003cp>\u003cstrong>Телефон\u003c/strong> +7 (000) 000-00-00\u003c/p>\n        \u003cp>\u003cstrong>Почта\u003c/strong> booking@zagorod.example\u003c/p>\n\n        \u003c/div>\n    \u003c/section>\n\n    \u003cfooter>\u003cp>© 2026 Система бронирования\u003c/p>\u003c/footer>\n\u003c/div>\n\n\u003cbutton type=\"button\" id=\"download-log\">Скачать CSV\u003c/button>\n\n\u003c!-- Кнопка и визуальная сетка -->\n\u003cbutton type=\"button\" id=\"toggle-grid\" aria-controls=\"grid-overlay\" aria-pressed=\"false\">Показать / Скрыть сетку\u003c/button>\n\u003cdiv id=\"grid-overlay\" aria-hidden=\"true\" hidden>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n    \u003cdiv>\u003c/div>\n\u003c/div>\n\n\n\n\n",
+init(location, history) {
+const journal = (() => {
+    const byId = (id) => document.getElementById(id);
+    const phases = [
+        ['open_catalog', 'Открытие каталога', 3.1],
+        ['open_house', 'Выбор домика', 2.7],
+        ['open_calendar', 'Открытие календаря', 2.7],
+        ['select_check_in', 'Поиск свободных дат и выбор заезда', 2.7],
+        ['select_check_out', 'Выбор выезда', 2.7],
+        ['confirm_dates', 'Проверка и подтверждение дат', 2.7]
+    ];
+    const storageKey = 'lr5-testing-history-v1';
+    const archived = new Map();
+    const currentPage = location.pathname.split('/').at(-1);
+    let runId, events, runStart;
+    let scenarioId = '2';
+    let actor = {id: 'client-01', role: 'client'};
+
+    function mergeRuns(runs) {
+        if (!Array.isArray(runs)) return;
+        for (const entries of runs) {
+            const id = entries?.[0]?.context?.correlation_id;
+            if (!id || !Array.isArray(entries)) continue;
+            if (entries.length > (archived.get(id)?.length ?? 0)) archived.set(id, entries);
+        }
+    }
+
+    function readStoredRuns() {
+        try {
+            mergeRuns(JSON.parse(localStorage.getItem(storageKey) ?? '[]'));
+        } catch {
+            // Navigation also carries the archive for browsers with restricted file storage.
+        }
+    }
+
+    function saveRuns() {
+        readStoredRuns();
+        if (events?.length > 1) mergeRuns([events]);
+        try {
+            localStorage.setItem(storageKey, JSON.stringify([...archived.values()]));
+        } catch {
+            // The current in-memory archive is still available for export.
+        }
+    }
+
+    function allEvents() {
+        saveRuns();
+        const runs = [...archived.values()];
+        if (!runs.length && events?.length) runs.push(events);
+        return runs.sort((a, b) => Date.parse(a[0].timestamp) - Date.parse(b[0].timestamp)).flat();
+    }
+
+    function start() {
+        runId = globalThis.crypto?.randomUUID?.() ?? ('run-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+        events = [];
+        runStart = performance.timeOrigin + performance.now();
+        record('scenario_start', 'session', runId);
+    }
+
+    function record(action, type, id, outcome = 'success', extra = {}) {
+        const {changes, ...context} = extra;
+        events.push({
+            timestamp: new Date().toISOString(),
+            page: currentPage,
+            actor: {...actor},
+            action,
+            object: {type, id},
+            outcome,
+            ...(changes ? {changes} : {}),
+            context: {
+                correlation_id: runId,
+                scenario_id: scenarioId,
+                elapsed_ms: Math.max(0, Math.round(performance.timeOrigin + performance.now() - runStart)),
+                ...context
+            }
+        });
+        if (events.length > 1) saveRuns();
+    }
+
+    function csvCell(value) {
+        if (value === undefined || value === null) return '';
+        if (typeof value === 'number') return String(value).replace('.', ',');
+        const text = String(value);
+        // Treat values supplied by old logs as text in spreadsheet programs.
+        const safe = /^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text;
+        return '"' + safe.replace(/"/g, '""') + '"';
+    }
+
+    function downloadCsv() {
+        record('export_log', 'file', 'CSV');
+        const records = allEvents().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        const timings = new Map();
+        for (const run of analyze(records.filter(event => (event.context.scenario_id ?? '2') === '2'))) {
+            run.milestones.forEach((event, i) => timings.set(event, {
+                step: i + 1, duration: run.steps[i], theory: phases[i][2]
+            }));
+        }
+        const rows = [
+            ['timestamp', 'page', 'run_id', 'actor_id', 'actor_role', 'action', 'target', 'outcome',
+                'relative_time_sec', 'step', 'step_time_sec', 'theory_time_sec', 'context', 'scenario_id'],
+            ...records.map(event => {
+                const {correlation_id, elapsed_ms, scenario_id, ...details} = event.context;
+                const timing = timings.get(event);
+                if (event.changes) details.changes = event.changes;
+                return [
+                    event.timestamp, event.page, correlation_id, event.actor?.id, event.actor?.role,
+                    event.action, event.object?.id, event.outcome, elapsed_ms / 1000, timing?.step,
+                    timing?.duration, timing?.theory, JSON.stringify(details), scenario_id ?? '2'
+                ];
+            })
+        ];
+        const csv = rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+        const blob = new Blob(['\uFEFF', csv], {type: 'text/csv;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'LR5_journal.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function analyze(records) {
+        const runs = new Map();
+        for (const record of records) {
+            const id = record?.context?.correlation_id;
+            const time = record?.context?.elapsed_ms;
+            if (typeof id !== 'string' || !id || !Number.isFinite(time) || time < 0 || typeof record.action !== 'string') {
+                throw new Error('Запись журнала должна содержать действие, код прогона и время в миллисекундах.');
+            }
+            if (!runs.has(id)) runs.set(id, []);
+            runs.get(id).push(record);
+        }
+        return Array.from(runs, ([id, entries]) => {
+            entries.sort((a, b) => a.context.elapsed_ms - b.context.elapsed_ms);
+            const start = entries.findIndex((event) => event.action === 'scenario_start' && event.outcome === 'success');
+            if (start === -1) throw new Error('В журнале отсутствует начало прогона ' + id + '.');
+            const startTime = entries[start].context.elapsed_ms;
+            const milestones = [];
+            for (const event of entries.slice(start + 1)) {
+                if (event.outcome !== 'success') continue;
+                if (event.action === 'clear_dates') {
+                    milestones.length = Math.min(milestones.length, 3);
+                    continue;
+                }
+                const phase = phases.findIndex(([action]) => event.action === action);
+                if (phase < 0 || phase > milestones.length) continue;
+                milestones.length = phase;
+                milestones.push(event);
+                if (milestones.length === phases.length) break;
+            }
+            const steps = milestones.map((event, i) =>
+                (event.context.elapsed_ms - (milestones[i - 1]?.context.elapsed_ms ?? startTime)) / 1000
+            );
+            return {milestones, steps};
+        });
+    }
+
+    byId('download-log').addEventListener('click', downloadCsv);
+
+    function restore() {
+        readStoredRuns();
+        let state;
+        try {
+            const fragment = new URLSearchParams(location.hash.slice(1));
+            state = JSON.parse(fragment.get('log') || 'null');
+        } catch {
+            // A damaged fragment starts a fresh run.
+        }
+        mergeRuns(state?.archive);
+        scenarioId = state?.scenarioId ?? '2';
+        actor = state?.actor ?? {id: 'client-01', role: 'client'};
+        if (typeof state?.runId === 'string' && Number.isFinite(state.runStart) && Array.isArray(state.events)) {
+            ({runId, runStart, events} = state);
+            const saved = archived.get(runId);
+            if (saved?.length > events.length) events = saved;
+            saveRuns();
+        } else {
+            start();
+            saveRuns();
+        }
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    function navigate(page, params, startNewRun, nextScenario = '2', nextActor = {id: 'client-01', role: 'client'}) {
+        const destination = new URL(page, location.href);
+        destination.search = new URLSearchParams(params);
+        saveRuns();
+        const archive = [...archived.values()].filter(entries => startNewRun || entries[0].context.correlation_id !== runId);
+        const state = startNewRun
+            ? {archive, scenarioId: nextScenario, actor: nextActor}
+            : {archive, runId, runStart, events, scenarioId, actor};
+        // Keep the journal intact between pages opened as local files.
+        destination.hash = new URLSearchParams({log: JSON.stringify(state)});
+        openScreen(destination, true);
+    }
+
+    function view(target, extra = {}) {
+        record('page_view', 'screen', target, 'success', extra);
+    }
+
+    function go(page, params = {}, action) {
+        const query = new URLSearchParams(params);
+        const house = query.get('house');
+        const view = query.get('view');
+        const screen = page === 'account.html' ? 'account' : page === 'proto1.html' ? 'home' : view === 'contacts' ? 'contacts' : 'catalog';
+        const defaultAction = page === 'proto_info.html' ? 'open_house'
+            : page === 'proto_booking.html' ? 'open_calendar'
+            : screen === 'home' ? 'open_home'
+            : screen === 'contacts' ? 'open_contacts'
+            : query.get('all') === '1' ? 'show_all_houses' : 'open_catalog';
+        record(action ?? defaultAction, house ? 'house' : 'screen', house ?? screen, 'success', {destination: page});
+        const startNewRun = page === 'proto1.html' && defaultAction === 'open_home' && !action
+            && events.some(event => event.action === 'scenario_end');
+        navigate(page, query, startNewRun);
+    }
+
+    function finish() {
+        if (!events.some(event => event.action === 'scenario_end')) {
+            record('scenario_end', 'session', runId, 'success', {status: 'completed'});
+        }
+    }
+
+    function begin(number, profile, page, params = {}) {
+        navigate(page, params, true, String(number), profile);
+    }
+
+    return {restore, record, view, go, finish, begin, scenario: () => scenarioId};
+})();
+
+
+(async function () {
+await resort.loadHouses();
+const byId = (id) => document.getElementById(id);
+const houses = resort.houses();
+const rubles = new Intl.NumberFormat('ru-RU', {style: 'currency', currency: 'RUB', maximumFractionDigits: 0});
+const params = new URLSearchParams(location.search);
+journal.restore();
+byId('nav-account').addEventListener('click', () => journal.go('account.html', {}, 'open_account'));
+
+const house = houses.find((item) => item.id === params.get('house')) || houses[0];
+const firstMonth = 10;
+const lastMonth = 11;
+const firstDate = '2026-11-21';
+const dayMs = 86400000;
+const shortDateFormat = new Intl.DateTimeFormat('ru-RU', {day: 'numeric', month: 'long', timeZone: 'UTC'});
+const longDateFormat = new Intl.DateTimeFormat('ru-RU', {dateStyle: 'long', timeZone: 'UTC'});
+const monthFormat = new Intl.DateTimeFormat('ru-RU', {month: 'long', year: 'numeric', timeZone: 'UTC'});
+const nightForms = {one: 'ночь', few: 'ночи', many: 'ночей'};
+const pluralRules = new Intl.PluralRules('ru-RU');
+let month, checkIn, checkOut, confirmed, bookingId;
+byId('guest-count').max = Number.parseInt(house.capacity, 10);
+byId('view-saved-booking').addEventListener('click', () => {
+    journal.go('account.html', {booking: bookingId}, 'open_my_bookings');
+});
+
+function countNights() {
+    return (Date.parse(checkOut) - Date.parse(checkIn)) / dayMs;
+}
+
+function describeNights(nights) {
+    return nights + ' ' + nightForms[pluralRules.select(nights)];
+}
+
+function openCalendar() {
+    month = firstMonth;
+    checkIn = checkOut = null;
+    confirmed = false;
+    byId('calendar-house').textContent = house.title + ' · до ' + house.capacity;
+    byId('nightly-rate').textContent = rubles.format(house.rate) + ' за ночь';
+    setFeedback('');
+    updateSelection();
+    renderDays();
+    journal.view('Загородный отдых — Календарь', {house: house.id, name: house.title});
+}
+
+function setFeedback(message, error = false) {
+    const feedback = byId('calendar-feedback');
+    feedback.textContent = message;
+    feedback.dataset.error = error;
+}
+
+function renderDays(focusDate) {
+    const year = 2026;
+    const first = new Date(Date.UTC(year, month, 1));
+    const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const blanks = (first.getUTCDay() + 6) % 7;
+    const grid = byId('calendar-days');
+    grid.replaceChildren();
+    for (const weekday of ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']) {
+        const label = document.createElement('span');
+        label.className = 'weekday';
+        label.textContent = weekday;
+        grid.append(label);
+    }
+    for (let i = 0; i < blanks; i++) {
+        const blank = document.createElement('span');
+        blank.setAttribute('aria-hidden', 'true');
+        grid.append(blank);
+    }
+    for (let day = 1; day <= count; day++) {
+        const date = new Date(Date.UTC(year, month, day));
+        const key = date.toISOString().slice(0, 10);
+        const button = document.createElement('button');
+        const busy = house.busy.includes(key);
+        const selected = key === checkIn || key === checkOut;
+        button.type = 'button';
+        button.className = 'day';
+        button.dataset.date = key;
+        button.textContent = day;
+        button.disabled = key < firstDate;
+        button.classList.toggle('past', button.disabled);
+        button.classList.toggle('busy', busy);
+        button.classList.toggle('selected', selected);
+        button.classList.toggle('between', key > checkIn && key < checkOut);
+        const state = button.disabled ? 'прошедшая дата' : busy ? 'занято' : 'свободно';
+        button.setAttribute('aria-pressed', String(selected));
+        button.setAttribute('aria-label', shortDateFormat.format(date) + ', ' + state);
+        button.addEventListener('click', () => selectDate(key));
+        grid.append(button);
+        if (key === focusDate) button.focus({preventScroll: true});
+    }
+    byId('calendar-month').textContent = monthFormat.format(first);
+    byId('prev-month').disabled = month === firstMonth;
+    byId('next-month').disabled = month === lastMonth;
+}
+
+function updateSelection() {
+    const label = (value) => value ? longDateFormat.format(new Date(value)) : 'не выбрана';
+    byId('selected-dates').textContent = 'Заезд: ' + label(checkIn) + ' · Выезд: ' + label(checkOut);
+    const nights = checkIn && checkOut ? countNights() : 0;
+    byId('booking-total').textContent = nights
+        ? rubles.format(house.rate) + ' × ' + describeNights(nights) + ' = ' + rubles.format(house.rate * nights)
+        : 'Выберите даты заезда и выезда, чтобы увидеть итог.';
+    byId('confirm-dates').disabled = !checkOut || confirmed;
+    byId('clear-dates').disabled = !checkIn;
+    byId('date-result').hidden = !confirmed;
+    byId('booking-form').hidden = !confirmed;
+    if (!confirmed) {
+        byId('book-house').disabled = false;
+        for (const field of ['guest-name', 'guest-count']) byId(field).readOnly = false;
+        byId('view-saved-booking').hidden = true;
+        byId('booking-status').textContent = '';
+    }
+}
+
+function selectDate(date) {
+    const choosingArrival = !checkIn || !!checkOut;
+    const action = choosingArrival ? 'select_check_in' : 'select_check_out';
+    let error;
+    if (house.busy.includes(date)) error = ['date_occupied', 'Дата занята. Выберите другую дату.'];
+    else if (!choosingArrival && date <= checkIn) error = ['invalid_order', 'Дата выезда должна быть позже даты заезда.'];
+    else if (!choosingArrival && house.busy.some((busy) => busy > checkIn && busy < date)) {
+        error = ['range_occupied', 'Внутри периода есть занятые дни. Выберите другую дату выезда или сбросьте даты.'];
+    }
+    if (error) {
+        journal.record(action, 'house', house.id, 'failure', {date, error: error[0]});
+        setFeedback(error[1], true);
+        return;
+    }
+    const old = {check_in: checkIn, check_out: checkOut};
+    if (choosingArrival) {
+        checkIn = date;
+        checkOut = null;
+    } else {
+        checkOut = date;
+    }
+    confirmed = false;
+    journal.record(action, 'house', house.id, 'success', {changes: {dates: {old, new: {check_in: checkIn, check_out: checkOut}}}});
+    setFeedback(choosingArrival ? 'Теперь выберите дату выезда.' : 'Проверьте период и подтвердите даты.');
+    updateSelection();
+    renderDays(date);
+}
+
+function confirmDates() {
+    confirmed = true;
+    const nights = countNights();
+    const total = house.rate * nights;
+    journal.record('confirm_dates', 'house', house.id, 'success', {
+        check_in: checkIn,
+        check_out: checkOut,
+        nights,
+        nightly_rate_rub: house.rate,
+        total_rub: total
+    });
+    if (journal.scenario() === '2') journal.finish();
+    setFeedback('');
+    byId('date-result').textContent = 'Даты подтверждены: ' + house.title + ', с ' +
+        shortDateFormat.format(new Date(checkIn)) + ' по ' + longDateFormat.format(new Date(checkOut)) +
+        ' (' + describeNights(nights) + '). Итого ' + rubles.format(total) + '. Для бронирования укажите Фамилия гостя.';
+    updateSelection();
+    byId('date-result').focus();
+}
+
+byId('back-house').addEventListener('click', () => journal.go('proto_info.html', {house: house.id, catalog: params.get('catalog') ?? ''}, 'back_to_house'));
+for (const [id, step] of [['prev-month', -1], ['next-month', 1]]) {
+    byId(id).addEventListener('click', () => {
+        month += step;
+        renderDays();
+        if (byId(id).disabled) byId(step > 0 ? 'prev-month' : 'next-month').focus();
+        journal.record('change_month', 'house', house.id, 'success', {month: month + 1});
+    });
+}
+byId('confirm-dates').addEventListener('click', confirmDates);
+byId('guest-name').value = resort.session().surname;
+byId('guest-name').addEventListener('input', () => byId('guest-name').setCustomValidity(''));
+byId('booking-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!confirmed || byId('book-house').disabled) return;
+
+    const input = byId('guest-name');
+    const guestName = resort.cleanSurname(input.value);
+    input.setCustomValidity(resort.validSurname(guestName) ? '' : 'Укажите фамилию буквами.');
+    if (!input.reportValidity()) return;
+
+    if (!event.currentTarget.reportValidity()) return;
+    const id = resort.id();
+    const booking = {
+        id, guestName, house: house.id, checkIn, checkOut,
+        guests: Number(byId('guest-count').value),
+        totalRub: house.rate * countNights()
+    };
+    try {
+        resort.addBooking(booking);
+    } catch {
+        byId('booking-status').textContent = 'Не удалось сохранить бронь в браузере.';
+        journal.record('book_house', 'house', house.id, 'failure', {reason: 'storage_unavailable'});
+        return;
+    }
+    input.value = guestName;
+    for (const field of ['guest-name', 'guest-count']) byId(field).readOnly = true;
+    bookingId = id;
+    byId('view-saved-booking').hidden = false;
+    byId('book-house').disabled = true;
+    byId('booking-status').textContent = 'Бронь № ' + id + '. Домик «' + house.title +
+        '» закреплён за гостем ' + guestName + ' на выбранные даты.';
+    journal.record('book_house', 'house', house.id, 'success', {
+        booking_id: id, guests: booking.guests, check_in: checkIn, check_out: checkOut, total_rub: booking.totalRub
+    });
+});
+
+byId('clear-dates').addEventListener('click', () => {
+    journal.record('clear_dates', 'house', house.id, 'success', {
+        changes: {dates: {old: {check_in: checkIn, check_out: checkOut}, new: {check_in: null, check_out: null}}}
+    });
+    checkIn = checkOut = null;
+    confirmed = false;
+    setFeedback('Выберите новую дату заезда.');
+    updateSelection();
+    renderDays();
+    byId('calendar-month').setAttribute('tabindex', '-1');
+    byId('calendar-month').focus();
+});
+for (const [id, view] of [['nav-home', 'home'], ['nav-catalog', 'catalog'], ['nav-contacts', 'contacts']]) {
+    byId(id).addEventListener('click', () => journal.go(view === 'home' ? 'proto1.html' : 'proto2.html', {view}));
+}
+
+openCalendar();
+if (journal.scenario() === '3' && params.get('prepared') === '1' && house.id === 'lake') {
+    checkIn = '2026-11-28';
+    checkOut = '2026-11-29';
+    confirmDates();
+    renderDays();
+}
+
+byId('toggle-grid').addEventListener('click', () => {
+    const grid = byId('grid-overlay');
+    grid.hidden = !grid.hidden;
+    byId('toggle-grid').setAttribute('aria-pressed', String(!grid.hidden));
+    journal.record('toggle_grid', 'screen', 'grid', 'success', {visible: !grid.hidden});
+});
+})();
+
+}},
+"account.html": {title: "Личный кабинет — Загородный отдых", css: "* { box-sizing: border-box; }\n[hidden] { display: none !important; }\nbody { margin: 0; padding: 16px; background: #f4f1ea; color: #3e2723; font: 16px/1.5 'Segoe UI', Arial, sans-serif; }\n.shell { max-width: 1168px; margin: auto; }\nheader, main, footer { border-radius: 8px; padding: 20px 24px; }\nheader { background: #4e342e; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }\nheader strong { font-size: 22px; }\nheader nav { display: flex; gap: 18px; }\nheader a { color: #fff; }\nmain { margin-top: 24px; background: #fff; }\nh1, h2, h3, h4 { margin: 0 0 10px; line-height: 1.25; }\nh1 { font-size: 30px; }\nh2 { font-size: 23px; }\nh3 { margin-top: 18px; }\np { margin: 0 0 12px; }\np:empty, #booking-list:empty { display: none; }\n.muted { color: #63554c; }\n.profiles, .actions { display: flex; flex-wrap: wrap; gap: 10px; }\n.profiles button, button.secondary { background: #f4f1ea; color: #4e342e; border: 1px solid #b8a499; }\n.account-session { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0 0 24px; }\nmain section > div:not(.actions) { margin: 12px 0; }\nform { display: grid; gap: 12px; max-width: 660px; margin: 12px 0; }\nform button { justify-self: start; }\nlabel { display: grid; gap: 4px; font-weight: 600; min-width: 0; }\ninput, textarea, select { width: 100%; min-width: 0; padding: 7px 9px; border: 1px solid #b8a499; border-radius: 5px; font: inherit; }\n.rule-topic { max-width: 660px; margin: 12px 0; }\n.rule-topic select { background: #fff; color: inherit; }\n.fields { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }\nbutton { padding: 9px 14px; border: 0; border-radius: 6px; background: #4e6b59; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }\nbutton:disabled { opacity: .65; cursor: default; }\n#guest-sign-in, #staff-sign-in { max-width: 420px; padding: 16px; background: #f4f1ea; border-radius: 8px; }\n#guest-sign-in h2, #guest-sign-in p { margin-bottom: 0; }\n.account-session { justify-content: space-between; }\n.account-session p { margin: 0; overflow-wrap: anywhere; }\n.booking-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,320px),1fr)); gap: 14px; }\n.booking-card, #rule-result { background: #f4f1ea; border-radius: 8px; overflow: hidden; }\n.booking-card img { width: 100%; height: 155px; object-fit: cover; display: block; }\n.booking-details, #rule-result { padding: 14px 16px; }\n.booking-details h3 { margin: 7px 0 9px; }\n.booking-state { font-size: .85rem; font-weight: 600; color: #365843; }\n.booking-details dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 12px; margin: 0 0 10px; }\n.booking-details dt { font-size: .85rem; color: #63554c; }\n.booking-details dd { margin: 0; font-weight: 600; }\n.booking-number { font-size: .82rem; margin: 0; overflow-wrap: anywhere; }\nfooter { padding-inline: 0; }\nfooter button { background: #4e342e; }\n@media (max-width: 520px) { header, main { padding: 14px; } .fields { grid-template-columns: 1fr; } #tenant-panel > button { margin-bottom: 6px; } }\n", markup: "\n\u003cdiv class=\"shell\">\n    \u003cheader>\u003cstrong>Загородный отдых\u003c/strong>\u003cnav aria-label=\"Основное меню\">\n        \u003ca id=\"home-link\" href=\"proto1.html\">Главная\u003c/a>\n        \u003ca id=\"catalog-link\" href=\"proto2.html?all=1\">Каталог\u003c/a>\n    \u003c/nav>\u003c/header>\n    \u003cmain>\n        \u003ch1>Личный кабинет\u003c/h1>\n        \u003csection id=\"sign-in-panel\" hidden>\n            \u003cbutton id=\"open-sign-in\" type=\"button\" aria-controls=\"role-picker\" aria-expanded=\"false\">Войти в учётную запись\u003c/button>\n            \u003cdiv id=\"role-picker\" hidden>\n                \u003ch2 id=\"role-heading\" tabindex=\"-1\">Выберите роль\u003c/h2>\n                \u003cdiv class=\"profiles\" role=\"group\" aria-labelledby=\"role-heading\">\n                    \u003cbutton type=\"button\" data-profile=\"tenant\">Гость\u003c/button>\n                    \u003cbutton type=\"button\" data-profile=\"manager\">Админ\u003c/button>\n                    \u003cbutton type=\"button\" data-profile=\"support\">Служба поддержки\u003c/button>\n                \u003c/div>\n            \u003c/div>\n            \u003cform id=\"guest-sign-in\" hidden>\n                \u003ch2>Вход в аккаунт гостя\u003c/h2>\n                \u003cp class=\"muted\" id=\"guest-login-hint\">Введите фамилию, которую указали при бронировании.\u003c/p>\n                \u003clabel for=\"account-surname\">Фамилия\u003c/label>\n                \u003cinput id=\"account-surname\" name=\"surname\" type=\"text\" autocomplete=\"family-name\" required maxlength=\"120\" aria-describedby=\"guest-login-hint\">\n                \u003cbutton type=\"submit\">Войти\u003c/button>\n                \u003cp id=\"sign-in-status\" role=\"status\">\u003c/p>\n            \u003c/form>\n            \u003cform id=\"staff-sign-in\" hidden>\n                \u003ch2 id=\"staff-login-title\">Вход для сотрудников\u003c/h2>\n                \u003clabel for=\"staff-password\">Пароль\u003c/label>\n                \u003cinput id=\"staff-password\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"120\">\n                \u003cbutton type=\"submit\">Войти\u003c/button>\n                \u003cp id=\"staff-login-status\" role=\"status\">\u003c/p>\n            \u003c/form>\n        \u003c/section>\n        \u003cdiv id=\"account-session\" class=\"account-session\" hidden>\n            \u003cdiv>\u003cstrong id=\"active-role\">\u003c/strong>\u003cp id=\"active-surname\" class=\"muted\">\u003c/p>\u003c/div>\n            \u003cbutton id=\"sign-out\" class=\"secondary\" type=\"button\">Выйти\u003c/button>\n            \u003cp id=\"sign-out-status\" role=\"status\">\u003c/p>\n        \u003c/div>\n        \u003csection id=\"tenant-panel\" hidden>\n            \u003ch2>Мои бронирования\u003c/h2>\n            \u003cp id=\"booking-message\" role=\"status\">\u003c/p>\n            \u003cdiv id=\"booking-list\" class=\"booking-list\">\u003c/div>\n            \u003cdiv class=\"actions\">\n                \u003cbutton id=\"start-search\" type=\"button\">Подобрать домик\u003c/button>\n                \u003cbutton id=\"start-booking\" class=\"secondary\" type=\"button\">Оформить бронь на выбранные даты\u003c/button>\n            \u003c/div>\n        \u003c/section>\n        \u003csection id=\"manager-panel\" hidden>\n            \u003ch2>Управление базой отдыха\u003c/h2>\n            \u003cdiv class=\"actions\">\n                \u003cbutton id=\"start-house\" type=\"button\">Добавить домик\u003c/button>\n                \u003cbutton id=\"start-revenue\" type=\"button\">Отчёт по выручке\u003c/button>\n            \u003c/div>\n            \u003cdiv id=\"house-panel\" hidden>\n                \u003ch3>Новая карточка домика\u003c/h3>\n                \u003cform id=\"house-form\">\n                    \u003clabel>Название\u003cinput name=\"title\" required maxlength=\"80\">\u003c/label>\n                    \u003clabel>Описание\u003ctextarea name=\"description\" required maxlength=\"1000\" rows=\"3\">\u003c/textarea>\u003c/label>\n                    \u003cdiv class=\"fields\">\n                        \u003clabel>Цена за ночь, ₽\u003cinput name=\"rate\" type=\"number\" min=\"1\" max=\"1000000\" step=\"1\" required>\u003c/label>\n                        \u003clabel>Вместимость\u003cinput name=\"capacity\" type=\"number\" min=\"1\" max=\"30\" step=\"1\" required>\u003c/label>\n                    \u003c/div>\n                    \u003clabel>Фотографии интерьера\u003cinput name=\"photos\" type=\"file\" accept=\"image/jpeg,image/png,image/webp\" multiple required aria-describedby=\"photo-hint\">\u003c/label>\n                    \u003csmall id=\"photo-hint\">До 3 фотографий JPG, PNG или WebP, по 8 МБ каждая.\u003c/small>\n                    \u003cbutton id=\"save-house\" type=\"submit\">Сохранить карточку\u003c/button>\n                \u003c/form>\n                \u003cp id=\"house-status\" role=\"status\">\u003c/p>\n                \u003ca id=\"view-catalog\" href=\"proto2.html?all=1\" hidden>Посмотреть карточку в каталоге\u003c/a>\n            \u003c/div>\n            \u003cdiv id=\"revenue-panel\" hidden>\n                \u003ch3>Отчёт по выручке\u003c/h3>\n                \u003cp class=\"muted\">Источник — учебные данные об оплаченных заказах за октябрь и ноябрь 2026 года.\u003c/p>\n                \u003cform id=\"revenue-form\">\n                    \u003cdiv class=\"fields\">\n                        \u003clabel>Дата начала\u003cinput name=\"start\" type=\"date\" required>\u003c/label>\n                        \u003clabel>Дата окончания\u003cinput name=\"end\" type=\"date\" required>\u003c/label>\n                    \u003c/div>\n                    \u003cbutton type=\"submit\">Сформировать отчёт\u003c/button>\n                \u003c/form>\n                \u003cp id=\"revenue-status\" role=\"status\">\u003c/p>\n                \u003cbutton id=\"download-revenue\" type=\"button\" hidden>Скачать отчёт CSV\u003c/button>\n            \u003c/div>\n        \u003c/section>\n        \u003csection id=\"support-panel\" hidden>\n            \u003ch2>Рабочее место сотрудника поддержки\u003c/h2>\n            \u003cbutton id=\"start-rules\" type=\"button\" aria-controls=\"rules-panel\" aria-expanded=\"false\">Открыть правила и тарифы\u003c/button>\n            \u003cdiv id=\"rules-panel\" hidden>\n                \u003ch3 id=\"rules-heading\" tabindex=\"-1\">Правила и тарифы\u003c/h3>\n                \u003clabel class=\"rule-topic\" for=\"rule-topic\">\n                    Тема обращения\n                    \u003cselect id=\"rule-topic\">\n                        \u003coption value=\"large_dog\">Проживание с крупной собакой\u003c/option>\n                        \u003coption value=\"baby_cot\">Ребёнок до 3 лет — нужна кроватка\u003c/option>\n                        \u003coption value=\"early_check_in\">Ранний заезд\u003c/option>\n                        \u003coption value=\"late_check_out\">Поздний выезд\u003c/option>\n                        \u003coption value=\"parking\">Парковка на территории\u003c/option>\n                    \u003c/select>\n                \u003c/label>\n                \u003cp id=\"rules-status\" role=\"status\">\u003c/p>\n                \u003cdiv id=\"rule-result\" hidden>\n                    \u003cdiv aria-live=\"polite\">\n                        \u003ch4 id=\"rule-title\">\u003c/h4>\n                        \u003cp id=\"rule-description\">\u003c/p>\n                        \u003cp>\u003cstrong id=\"rule-price\">\u003c/strong>\u003c/p>\n                    \u003c/div>\n                    \u003cbutton id=\"complete-rules\" type=\"button\">Условия сообщены клиенту\u003c/button>\n                \u003c/div>\n            \u003c/div>\n        \u003c/section>\n    \u003c/main>\n    \u003cfooter>\u003cbutton id=\"download-log\" type=\"button\">Скачать журнал CSV\u003c/button>\u003c/footer>\n\u003c/div>\n\n\n\n\n",
+init(location, history) {
+const journal = (() => {
+    const byId = (id) => document.getElementById(id);
+    const phases = [
+        ['open_catalog', 'Открытие каталога', 3.1],
+        ['open_house', 'Выбор домика', 2.7],
+        ['open_calendar', 'Открытие календаря', 2.7],
+        ['select_check_in', 'Поиск свободных дат и выбор заезда', 2.7],
+        ['select_check_out', 'Выбор выезда', 2.7],
+        ['confirm_dates', 'Проверка и подтверждение дат', 2.7]
+    ];
+    const storageKey = 'lr5-testing-history-v1';
+    const archived = new Map();
+    const currentPage = location.pathname.split('/').at(-1);
+    let runId, events, runStart;
+    let scenarioId = '2';
+    let actor = {id: 'client-01', role: 'client'};
+
+    function mergeRuns(runs) {
+        if (!Array.isArray(runs)) return;
+        for (const entries of runs) {
+            const id = entries?.[0]?.context?.correlation_id;
+            if (!id || !Array.isArray(entries)) continue;
+            if (entries.length > (archived.get(id)?.length ?? 0)) archived.set(id, entries);
+        }
+    }
+
+    function readStoredRuns() {
+        try {
+            mergeRuns(JSON.parse(localStorage.getItem(storageKey) ?? '[]'));
+        } catch {
+            // Navigation also carries the archive for browsers with restricted file storage.
+        }
+    }
+
+    function saveRuns() {
+        readStoredRuns();
+        if (events?.length > 1) mergeRuns([events]);
+        try {
+            localStorage.setItem(storageKey, JSON.stringify([...archived.values()]));
+        } catch {
+            // The current in-memory archive is still available for export.
+        }
+    }
+
+    function allEvents() {
+        saveRuns();
+        const runs = [...archived.values()];
+        if (!runs.length && events?.length) runs.push(events);
+        return runs.sort((a, b) => Date.parse(a[0].timestamp) - Date.parse(b[0].timestamp)).flat();
+    }
+
+    function start() {
+        runId = globalThis.crypto?.randomUUID?.() ?? ('run-' + Date.now() + '-' + Math.random().toString(36).slice(2));
+        events = [];
+        runStart = performance.timeOrigin + performance.now();
+        record('scenario_start', 'session', runId);
+    }
+
+    function record(action, type, id, outcome = 'success', extra = {}) {
+        const {changes, ...context} = extra;
+        events.push({
+            timestamp: new Date().toISOString(),
+            page: currentPage,
+            actor: {...actor},
+            action,
+            object: {type, id},
+            outcome,
+            ...(changes ? {changes} : {}),
+            context: {
+                correlation_id: runId,
+                scenario_id: scenarioId,
+                elapsed_ms: Math.max(0, Math.round(performance.timeOrigin + performance.now() - runStart)),
+                ...context
+            }
+        });
+        if (events.length > 1) saveRuns();
+    }
+
+    function csvCell(value) {
+        if (value === undefined || value === null) return '';
+        if (typeof value === 'number') return String(value).replace('.', ',');
+        const text = String(value);
+        // Treat values supplied by old logs as text in spreadsheet programs.
+        const safe = /^\s*[=+\-@]/.test(text) || /^[\t\r\n]/.test(text) ? "'" + text : text;
+        return '"' + safe.replace(/"/g, '""') + '"';
+    }
+
+    function downloadCsv() {
+        record('export_log', 'file', 'CSV');
+        const records = allEvents().sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+        const timings = new Map();
+        for (const run of analyze(records.filter(event => (event.context.scenario_id ?? '2') === '2'))) {
+            run.milestones.forEach((event, i) => timings.set(event, {
+                step: i + 1, duration: run.steps[i], theory: phases[i][2]
+            }));
+        }
+        const rows = [
+            ['timestamp', 'page', 'run_id', 'actor_id', 'actor_role', 'action', 'target', 'outcome',
+                'relative_time_sec', 'step', 'step_time_sec', 'theory_time_sec', 'context', 'scenario_id'],
+            ...records.map(event => {
+                const {correlation_id, elapsed_ms, scenario_id, ...details} = event.context;
+                const timing = timings.get(event);
+                if (event.changes) details.changes = event.changes;
+                return [
+                    event.timestamp, event.page, correlation_id, event.actor?.id, event.actor?.role,
+                    event.action, event.object?.id, event.outcome, elapsed_ms / 1000, timing?.step,
+                    timing?.duration, timing?.theory, JSON.stringify(details), scenario_id ?? '2'
+                ];
+            })
+        ];
+        const csv = rows.map(row => row.map(csvCell).join(';')).join('\r\n') + '\r\n';
+        const blob = new Blob(['\uFEFF', csv], {type: 'text/csv;charset=utf-8'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'LR5_journal.csv';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function analyze(records) {
+        const runs = new Map();
+        for (const record of records) {
+            const id = record?.context?.correlation_id;
+            const time = record?.context?.elapsed_ms;
+            if (typeof id !== 'string' || !id || !Number.isFinite(time) || time < 0 || typeof record.action !== 'string') {
+                throw new Error('Запись журнала должна содержать действие, код прогона и время в миллисекундах.');
+            }
+            if (!runs.has(id)) runs.set(id, []);
+            runs.get(id).push(record);
+        }
+        return Array.from(runs, ([id, entries]) => {
+            entries.sort((a, b) => a.context.elapsed_ms - b.context.elapsed_ms);
+            const start = entries.findIndex((event) => event.action === 'scenario_start' && event.outcome === 'success');
+            if (start === -1) throw new Error('В журнале отсутствует начало прогона ' + id + '.');
+            const startTime = entries[start].context.elapsed_ms;
+            const milestones = [];
+            for (const event of entries.slice(start + 1)) {
+                if (event.outcome !== 'success') continue;
+                if (event.action === 'clear_dates') {
+                    milestones.length = Math.min(milestones.length, 3);
+                    continue;
+                }
+                const phase = phases.findIndex(([action]) => event.action === action);
+                if (phase < 0 || phase > milestones.length) continue;
+                milestones.length = phase;
+                milestones.push(event);
+                if (milestones.length === phases.length) break;
+            }
+            const steps = milestones.map((event, i) =>
+                (event.context.elapsed_ms - (milestones[i - 1]?.context.elapsed_ms ?? startTime)) / 1000
+            );
+            return {milestones, steps};
+        });
+    }
+
+    byId('download-log').addEventListener('click', downloadCsv);
+
+    function restore() {
+        readStoredRuns();
+        let state;
+        try {
+            const fragment = new URLSearchParams(location.hash.slice(1));
+            state = JSON.parse(fragment.get('log') || 'null');
+        } catch {
+            // A damaged fragment starts a fresh run.
+        }
+        mergeRuns(state?.archive);
+        scenarioId = state?.scenarioId ?? '2';
+        actor = state?.actor ?? {id: 'client-01', role: 'client'};
+        if (typeof state?.runId === 'string' && Number.isFinite(state.runStart) && Array.isArray(state.events)) {
+            ({runId, runStart, events} = state);
+            const saved = archived.get(runId);
+            if (saved?.length > events.length) events = saved;
+            saveRuns();
+        } else {
+            start();
+            saveRuns();
+        }
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+    }
+
+    function navigate(page, params, startNewRun, nextScenario = '2', nextActor = {id: 'client-01', role: 'client'}) {
+        const destination = new URL(page, location.href);
+        destination.search = new URLSearchParams(params);
+        saveRuns();
+        const archive = [...archived.values()].filter(entries => startNewRun || entries[0].context.correlation_id !== runId);
+        const state = startNewRun
+            ? {archive, scenarioId: nextScenario, actor: nextActor}
+            : {archive, runId, runStart, events, scenarioId, actor};
+        // Keep the journal intact between pages opened as local files.
+        destination.hash = new URLSearchParams({log: JSON.stringify(state)});
+        openScreen(destination, true);
+    }
+
+    function view(target, extra = {}) {
+        record('page_view', 'screen', target, 'success', extra);
+    }
+
+    function go(page, params = {}, action) {
+        const query = new URLSearchParams(params);
+        const house = query.get('house');
+        const view = query.get('view');
+        const screen = page === 'account.html' ? 'account' : page === 'proto1.html' ? 'home' : view === 'contacts' ? 'contacts' : 'catalog';
+        const defaultAction = page === 'proto_info.html' ? 'open_house'
+            : page === 'proto_booking.html' ? 'open_calendar'
+            : screen === 'home' ? 'open_home'
+            : screen === 'contacts' ? 'open_contacts'
+            : query.get('all') === '1' ? 'show_all_houses' : 'open_catalog';
+        record(action ?? defaultAction, house ? 'house' : 'screen', house ?? screen, 'success', {destination: page});
+        const startNewRun = page === 'proto1.html' && defaultAction === 'open_home' && !action
+            && events.some(event => event.action === 'scenario_end');
+        navigate(page, query, startNewRun);
+    }
+
+    function finish() {
+        if (!events.some(event => event.action === 'scenario_end')) {
+            record('scenario_end', 'session', runId, 'success', {status: 'completed'});
+        }
+    }
+
+    function begin(number, profile, page, params = {}) {
+        navigate(page, params, true, String(number), profile);
+    }
+
+    return {restore, record, view, go, finish, begin, scenario: () => scenarioId};
+})();
+
+(async function () {
+const byId = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const profiles = resort.profiles;
+const session = resort.session();
+journal.restore();
+const staff = await resort.api('staff/session').catch(() => ({role: null}));
+await resort.loadHouses();
+const requestedRole = params.get('role');
+const preferredRole = params.has('booking') ? 'tenant'
+    : Object.hasOwn(profiles, requestedRole) ? requestedRole : staff.role ?? session.role;
+const role = preferredRole === 'tenant'
+    ? session.role === 'tenant' && session.surname ? 'tenant' : null
+    : preferredRole && preferredRole === staff.role ? staff.role : null;
+const rubles = new Intl.NumberFormat('ru-RU', {style: 'currency', currency: 'RUB', maximumFractionDigits: 0});
+const isoDate = new Intl.DateTimeFormat('ru-RU', {dateStyle: 'long', timeZone: 'UTC'});
+const formatDate = date => isoDate.format(new Date(date));
+
+journal.view('Загородный отдых — Личный кабинет', {profile: role});
+if (role) {
+    byId(role + '-panel').hidden = false;
+    byId('account-session').hidden = false;
+    byId('active-role').textContent = profiles[role].name;
+    if (role === 'tenant') byId('active-surname').textContent = session.surname;
+} else {
+    byId('sign-in-panel').hidden = false;
+}
+
+window.lr8.mount(role, byId(role + "-panel"));
+
+function followLink(event, page, query, action) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    journal.go(page, query, action);
+}
+
+byId('open-sign-in').addEventListener('click', () => {
+    byId('role-picker').hidden = false;
+    byId('open-sign-in').setAttribute('aria-expanded', 'true');
+    byId('role-heading').focus();
+});
+let staffChoice;
+for (const button of document.querySelectorAll('[data-profile]')) {
+    button.addEventListener('click', () => {
+        const profile = button.dataset.profile;
+        byId('guest-sign-in').hidden = profile !== 'tenant';
+        byId('staff-sign-in').hidden = profile === 'tenant';
+        if (profile === 'tenant') {
+            byId('account-surname').focus();
+        } else {
+            staffChoice = profile;
+            byId('staff-login-title').textContent = 'Вход: ' + profiles[profile].name;
+            byId('staff-login-status').textContent = '';
+            byId('staff-password').value = '';
+            byId('staff-password').focus();
+        }
+    });
+}
+byId('staff-sign-in').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!staffChoice || !event.currentTarget.reportValidity()) return;
+    const form = event.currentTarget;
+    const button = form.querySelector('button');
+    button.disabled = true;
+    try {
+        const profile = staffChoice;
+        await resort.api('staff/login', {role: profile, password: byId('staff-password').value});
+        resort.signOut();
+        journal.go('account.html', {role: profile}, 'sign_in');
+    } catch (error) {
+        byId('staff-login-status').textContent = error.message;
+    } finally {
+        byId('staff-password').value = '';
+        button.disabled = false;
+    }
+});
+byId('account-surname').addEventListener('input', event => event.currentTarget.setCustomValidity(''));
+byId('guest-sign-in').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (role || !event.currentTarget.reportValidity()) return;
+    const input = byId('account-surname');
+    const surname = resort.cleanSurname(input.value);
+    input.setCustomValidity(resort.validSurname(surname) ? '' : 'Укажите фамилию буквами.');
+    if (!input.reportValidity()) return;
+    if (staff.role) {
+        try {
+            await resort.api('staff/logout', {});
+        } catch (error) {
+            byId('sign-in-status').textContent = error.message;
+            return;
+        }
+    }
+    try {
+        resort.signIn(surname);
+    } catch {
+        byId('sign-in-status').textContent = 'Включите хранение данных в браузере и повторите вход.';
+        return;
+    }
+    const query = {role: 'tenant'};
+    if (params.has('booking')) query.booking = params.get('booking');
+    journal.go('account.html', query, 'sign_in');
+});
+byId('sign-out').addEventListener('click', async () => {
+    if (role === 'manager' || role === 'support') {
+        try {
+            await resort.api('staff/logout', {});
+        } catch (error) {
+            byId('sign-out-status').textContent = error.message;
+            return;
+        }
+    }
+    try {
+        resort.signOut();
+    } catch {
+        // Session storage is unavailable.
+    }
+    journal.go('account.html', {}, 'sign_out');
+});
+byId('home-link').addEventListener('click', event => followLink(event, 'proto1.html'));
+for (const id of ['catalog-link', 'view-catalog']) {
+    byId(id).addEventListener('click', event => followLink(event, 'proto2.html', {all: '1'}));
+}
+
+byId('start-search').addEventListener('click', () => journal.begin(2, profiles.tenant, 'proto1.html'));
+byId('start-booking').addEventListener('click', () =>
+    journal.begin(3, profiles.tenant, 'proto_booking.html', {house: 'lake', prepared: '1'}));
+byId('start-house').addEventListener('click', () =>
+    journal.begin(1, profiles.manager, 'account.html', {role: 'manager', section: 'house'}));
+byId('start-revenue').addEventListener('click', () =>
+    journal.begin(6, profiles.manager, 'account.html', {role: 'manager', section: 'revenue'}));
+byId('start-rules').addEventListener('click', () =>
+    journal.begin(7, profiles.support, 'account.html', {role: 'support', section: 'rules'}));
+
+function showBookings() {
+    const houses = new Map(resort.houses().map(house => [house.id, house]));
+    const selected = params.get('booking');
+    const entries = resort.bookings(session.surname).reverse();
+    if (selected && !entries.some(booking => booking.id === selected)) {
+        byId('booking-message').textContent = 'Чтобы увидеть эту бронь, войдите под фамилией, указанной при бронировании.';
+    } else if (!entries.length) {
+        byId('booking-message').textContent = 'На эту фамилию пока нет бронирований.';
+    }
+    for (const booking of entries) {
+        const house = houses.get(booking.house);
+        const article = document.createElement('article');
+        article.className = 'booking-card';
+        if (house) {
+            const photo = document.createElement('img');
+            photo.src = house.photo || '' + house.id + '.webp';
+            photo.alt = '';
+            photo.loading = 'lazy';
+            article.append(photo);
+        }
+        const body = document.createElement('div');
+        body.className = 'booking-details';
+        const status = document.createElement('span');
+        status.className = 'booking-state';
+        status.textContent = 'Бронь сохранена';
+        const title = document.createElement('h3');
+        title.textContent = house?.title ?? booking.house;
+        const details = document.createElement('dl');
+        for (const [label, value] of [
+            ['Заезд', formatDate(booking.checkIn)], ['Выезд', formatDate(booking.checkOut)],
+            ['Гости', booking.guests], ['Сумма', rubles.format(booking.totalRub)]
+        ]) {
+            if (!value) continue;
+            const row = document.createElement('div');
+            const name = document.createElement('dt');
+            const data = document.createElement('dd');
+            name.textContent = label;
+            data.textContent = value;
+            row.append(name, data);
+            details.append(row);
+        }
+        const number = document.createElement('p');
+        number.className = 'muted booking-number';
+        number.textContent = 'Бронь № ' + booking.id;
+        body.append(status, title, details, number);
+        article.append(body);
+        if (booking.id === selected) {
+            byId('booking-list').prepend(article);
+            byId('booking-message').textContent = 'Бронирование сохранено.';
+            journal.record('view_saved_booking', 'booking', booking.id);
+            if (journal.scenario() === '3') journal.finish();
+        } else {
+            byId('booking-list').append(article);
+        }
+    }
+}
+
+if (role === 'tenant') showBookings();
+const section = params.get('section');
+if (role === 'manager' && section === 'house') byId('house-panel').hidden = false;
+if (role === 'manager' && section === 'revenue') byId('revenue-panel').hidden = false;
+
+async function compactPhoto(file) {
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024) {
+        throw new Error('Выберите фотографию JPG, PNG или WebP размером до 8 МБ.');
+    }
+    let image;
+    try {
+        image = await createImageBitmap(file);
+    } catch {
+        throw new Error('Не удалось открыть фотографию. Проверьте файл.');
+    }
+    try {
+        const scale = Math.min(1, 1000 / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/webp', 0.75);
+    } finally {
+        image.close();
+    }
+}
+
+async function saveHouse(event) {
+    event.preventDefault();
+    if (role !== 'manager' || section !== 'house') return;
+    const form = event.currentTarget;
+    const title = form.elements.title.value.trim();
+    const description = form.elements.description.value.trim();
+    const files = [...form.elements.photos.files];
+    const status = byId('house-status');
+    if (!title || !description || !files.length || files.length > 3) {
+        status.textContent = 'Введите название и описание и добавьте от одной до трёх фотографий.';
+        return;
+    }
+    const button = byId('save-house');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+        const photos = await Promise.all(files.map(compactPhoto));
+        const house = await resort.api('houses', {title, description, photos,
+            capacity: Number(form.elements.capacity.value), rate: Number(form.elements.rate.value)});
+        journal.record('save_house', 'house', house.id, 'success', {rate: house.rate, photos: photos.length});
+        if (journal.scenario() === '1') journal.finish();
+        status.textContent = 'Домик «' + title + '» добавлен в каталог.';
+        byId('view-catalog').hidden = false;
+        form.reset();
+    } catch (error) {
+        status.textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+byId('house-form').addEventListener('submit', saveHouse);
+
+let report;
+byId('revenue-form').addEventListener('input', () => {
+    report = undefined;
+    byId('revenue-status').textContent = '';
+    byId('download-revenue').hidden = true;
+});
+byId('revenue-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (role !== 'manager' || section !== 'revenue') return;
+    const {start, end} = event.currentTarget.elements;
+    const status = byId('revenue-status');
+    if (!start.value || !end.value || start.value > end.value) {
+        status.textContent = 'Укажите период. Дата начала должна быть не позже даты окончания.';
+        return;
+    }
+    const selected = {start: start.value, end: end.value};
+    try {
+        const result = await resort.api('revenue', selected);
+        if (selected.start !== start.value || selected.end !== end.value) return;
+        report = result;
+    } catch (error) {
+        status.textContent = error.message;
+        return;
+    }
+    const {rows, total} = report;
+    status.textContent = 'Оплаченных заказов: ' + rows.length + '. Выручка: ' + rubles.format(total) + '.';
+    byId('download-revenue').hidden = false;
+    journal.record('form_revenue_report', 'report', 'revenue', 'success', {from: report.start, to: report.end, total});
+});
+byId('download-revenue').addEventListener('click', () => {
+    if (!report) return;
+    const lines = [
+        ['Заказ', 'Дата оплаты', 'Сумма, ₽'],
+        ...report.rows, ['Итого', '', report.total]
+    ].map(row => row.join(';'));
+    const url = URL.createObjectURL(new Blob(['\uFEFF', lines.join('\r\n') + '\r\n'], {type: 'text/csv;charset=utf-8'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'Выручка_' + report.start + '_' + report.end + '.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    journal.record('export_revenue_report', 'report', 'revenue', 'success', {from: report.start, to: report.end, total: report.total});
+    if (report.rows.length && journal.scenario() === '6') journal.finish();
+});
+
+const topicSelect = byId('rule-topic');
+const rulesStatus = byId('rules-status');
+const confirmation = byId('complete-rules');
+let selectedRule;
+
+async function showTopic(action) {
+    const topic = topicSelect.value;
+    selectedRule = undefined;
+    confirmation.disabled = true;
+    rulesStatus.textContent = '';
+    try {
+        const {rule} = await resort.api('rules', {topic});
+        if (topic !== topicSelect.value) return;
+        if (!rule) throw new Error('Для этой темы нет правила.');
+        selectedRule = {topic, rule};
+        byId('rule-title').textContent = rule.title;
+        byId('rule-description').textContent = rule.description;
+        byId('rule-price').textContent = rule.surcharge
+            ? 'Доплата — ' + rubles.format(rule.surcharge) + ' ' + rule.unit + '.'
+            : 'Без доплаты.';
+        byId('rule-result').hidden = false;
+        confirmation.disabled = false;
+        journal.record(action, 'rule', topic);
+    } catch (error) {
+        if (topic !== topicSelect.value) return;
+        byId('rule-result').hidden = true;
+        rulesStatus.textContent = error.message;
+    }
+}
+
+if (role === 'support' && section === 'rules') {
+    topicSelect.addEventListener('change', () => showTopic('select_support_topic'));
+    confirmation.addEventListener('click', () => {
+        if (!selectedRule) return;
+        const {topic, rule} = selectedRule;
+        const action = topic === 'large_dog' ? 'communicate_pet_policy' : 'communicate_support_rule';
+        const tariff = topic === 'large_dog' ? {nightly_surcharge_rub: rule.surcharge} : {surcharge_rub: rule.surcharge};
+        journal.record(action, 'rule', topic, 'success', tariff);
+        if (topic === 'large_dog' && journal.scenario() === '7') journal.finish();
+        confirmation.disabled = true;
+        rulesStatus.textContent = 'Ответ клиенту отмечен.';
+    });
+    byId('rules-panel').hidden = false;
+    byId('start-rules').setAttribute('aria-expanded', 'true');
+    byId('rules-heading').focus();
+    await showTopic('open_rules');
+}
+})();
+
+}}
+};
+function restoreScreen() {
+    const destination = window.location.hash.slice(1);
+    const valid = /^(proto1|proto2|proto_info|proto_booking|account)\.html(?:\?|$)/.test(destination);
+    openScreen(valid ? destination : 'proto1.html');
+}
+window.addEventListener('hashchange', restoreScreen);
+restoreScreen();
+})();
+</script>
 </body>
 </html>
